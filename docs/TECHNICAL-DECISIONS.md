@@ -8,8 +8,9 @@
 3. **Integration tests = spawn `wrangler dev --local`, real HTTP via Vitest/Node fetch**
    (spec §8B literal). Rejected `@cloudflare/vitest-pool-workers` as primary: no real socket,
    awkward module-manifest for Rust WASM. Startup failure = test failure, never skip.
-4. **Time**: epoch ← `js_sys::Date::now()`; `chrono` (no clock, minimal features) for
-   format/parse. `chrono-tz` deferred pending bundle-size measurement in M2 (Intl fallback).
+4. **Time**: epoch ← `js_sys::Date::now()`; `chrono` for format/parse. `chrono-tz` measured
+   in M2: wasm 198K -> 1.5M raw / 348K gzipped (free-tier compressed limit 3MB) - kept;
+   Intl FFI rejected as not worth the fragility. Note: `worker`'s `timezone` feature also enabled.
 5. **UUID/random**: try `uuid`+`getrandom` js backend in M1 behind a compile+runtime proof;
    fallback `crypto.randomUUID()`/`getRandomValues` via js_sys. Passwords from CSPRNG bytes.
 6. **QR**: `qrcode` crate → SVG output. No PNG/image stack.

@@ -1,4 +1,6 @@
-use serde_json::{json, Value};
+mod routes;
+
+use serde_json::{json, Map, Value};
 use worker::*;
 
 #[derive(Debug, thiserror::Error)]
@@ -7,6 +9,8 @@ pub enum ApiError {
     NotFound,
     #[error("method not allowed")]
     MethodNotAllowed,
+    #[error("{0}")]
+    InvalidParameter(String),
 }
 
 impl ApiError {
@@ -14,12 +18,14 @@ impl ApiError {
         match self {
             ApiError::NotFound => 404,
             ApiError::MethodNotAllowed => 405,
+            ApiError::InvalidParameter(_) => 400,
         }
     }
     fn code(&self) -> &'static str {
         match self {
             ApiError::NotFound => "NOT_FOUND",
             ApiError::MethodNotAllowed => "METHOD_NOT_ALLOWED",
+            ApiError::InvalidParameter(_) => "INVALID_PARAMETER",
         }
     }
     fn body(&self) -> Value {
@@ -76,13 +82,101 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return Ok(res);
     }
 
+    let query: Map<String, Value> = req
+        .url()
+        .ok()
+        .map(|u| {
+            u.query_pairs()
+                .map(|(k, v)| (k.into_owned(), json!(v.into_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let q = |k: &str| query.get(k).and_then(Value::as_str).map(str::to_owned);
+    let ip = req.headers().get("CF-Connecting-IP").ok().flatten();
+    let ua = req
+        .headers()
+        .get("User-Agent")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+
+    let geo = |req: &Request| -> Map<String, Value> {
+        let mut m = Map::new();
+        if let Some(cf) = req.cf() {
+            if let Some(v) = cf.country() {
+                m.insert("country".into(), json!(v));
+            }
+            if let Some(v) = cf.city() {
+                m.insert("city".into(), json!(v));
+            }
+            if let Some(v) = cf.region() {
+                m.insert("region".into(), json!(v));
+            }
+            if let Some(v) = cf.postal_code() {
+                m.insert("postal_code".into(), json!(v));
+            }
+            if let Some((lat, lon)) = cf.coordinates() {
+                m.insert("latitude".into(), json!(lat));
+                m.insert("longitude".into(), json!(lon));
+            }
+            if let Some(v) = cf.timezone_name() {
+                m.insert("timezone".into(), json!(v));
+            }
+            if let Some(v) = cf.asn() {
+                m.insert("asn".into(), json!(v));
+            }
+            if let Some(v) = cf.as_organization() {
+                m.insert("as_organization".into(), json!(v));
+            }
+        }
+        m
+    };
+
+    const GET_ROUTES: &[&str] = &[
+        "/api/v1/health",
+        "/api/v1/version",
+        "/api/v1/whoami",
+        "/api/v1/ip",
+        "/api/v1/geo",
+        "/api/v1/headers",
+        "/api/v1/user-agent",
+        "/api/v1/time",
+        "/api/v1/timestamp",
+        "/api/v1/timezone",
+    ];
+
     let result: Result<Value, ApiError> = match (path.as_str(), &method) {
         ("/api/v1/health", Method::Get) => Ok(json!({"status": "ok"})),
         ("/api/v1/version", Method::Get) => Ok(json!({
             "name": "edge-toolbox",
             "version": env!("CARGO_PKG_VERSION"),
         })),
-        ("/api/v1/health" | "/api/v1/version", _) => Err(ApiError::MethodNotAllowed),
+        ("/api/v1/ip", Method::Get) => Ok(json!({"ip": ip})),
+        ("/api/v1/geo", Method::Get) => Ok(Value::Object(geo(&req))),
+        ("/api/v1/headers", Method::Get) => Ok(Value::Object(routes::redacted_headers(
+            req.headers().entries(),
+        ))),
+        ("/api/v1/user-agent", Method::Get) => Ok(routes::parse_user_agent(&ua)),
+        ("/api/v1/whoami", Method::Get) => {
+            let mut m = geo(&req);
+            m.insert("ip".into(), json!(ip));
+            if let Some(cf) = req.cf() {
+                m.insert("http_protocol".into(), json!(cf.http_protocol()));
+            }
+            m.insert("method".into(), json!(method.to_string()));
+            m.insert("url".into(), json!(path));
+            Ok(Value::Object(m))
+        }
+        ("/api/v1/time" | "/api/v1/timestamp", Method::Get) => {
+            routes::time_data(routes::now_millis(), q("tz").as_deref())
+        }
+        ("/api/v1/timezone", Method::Get) => {
+            let tz = q("tz")
+                .or_else(|| req.cf().and_then(|cf| cf.timezone_name()))
+                .unwrap_or_else(|| "UTC".into());
+            routes::timezone_data(routes::now_millis(), &tz)
+        }
+        (p, _) if GET_ROUTES.contains(&p) => Err(ApiError::MethodNotAllowed),
         _ => Err(ApiError::NotFound),
     };
 
