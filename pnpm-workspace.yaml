@@ -1,0 +1,6 @@
+packages:
+  - frontend
+  - tests
+allowBuilds:
+  esbuild: true
+  workerd: true

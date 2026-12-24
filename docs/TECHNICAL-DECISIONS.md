@@ -1,0 +1,30 @@
+# Technical decisions — M0 (each revisable with evidence)
+
+1. **workers-rs `worker` crate + `worker-build`** — official Rust path. Built-in `Router`,
+   no axum/hyper (skip `http` feature). Revisit only if routing outgrows it.
+2. **One Worker serves API + frontend** via Workers Static Assets,
+   `run_worker_first=["/api/*"]`, `binding="ASSETS"`. Astro outputs static files only
+   (no SSR adapter → no JS Worker entrypoint competing with the Rust one).
+3. **Integration tests = spawn `wrangler dev --local`, real HTTP via Vitest/Node fetch**
+   (spec §8B literal). Rejected `@cloudflare/vitest-pool-workers` as primary: no real socket,
+   awkward module-manifest for Rust WASM. Startup failure = test failure, never skip.
+4. **Time**: epoch ← `js_sys::Date::now()`; `chrono` (no clock, minimal features) for
+   format/parse. `chrono-tz` deferred pending bundle-size measurement in M2 (Intl fallback).
+5. **UUID/random**: try `uuid`+`getrandom` js backend in M1 behind a compile+runtime proof;
+   fallback `crypto.randomUUID()`/`getRandomValues` via js_sys. Passwords from CSPRNG bytes.
+6. **QR**: `qrcode` crate → SVG output. No PNG/image stack.
+7. **Validation**: hand-rolled per-endpoint (small surface); `validator` crate skipped unless
+   duplication proves worse.
+8. **DNS (M5)**: DNS-over-HTTPS JSON (`https://cloudflare-dns.com/dns-query`) — Workers has
+   no UDP, so classic DNS/ping are impossible; DoH is the honest implementation. Counts as
+   subrequest; cache results briefly.
+9. **Storage (M6)**: KV only (no D1/R2/DO unless a concrete need appears). IDs from CSPRNG.
+10. **Config format**: `wrangler.jsonc` preferred (comments, current template default);
+    build command inline. Compatibility date pinned at M1 creation.
+11. **No git yet**: init in M1 only with approval; commits/pushes always require explicit
+    per-milestone approval (spec §14).
+
+## Known limitations (stated, not hidden)
+- Local `wrangler dev`: `cf` geolocation/ASN fields largely absent → endpoints omit them.
+- Workers CPU/subrequest/size limits bound QR input, DoH fan-out, and bundle (chrono-tz!).
+- Rate limiting per-IP is edge best-effort; storage abuse controls also need size/expiry caps.
