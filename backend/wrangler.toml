@@ -11,7 +11,7 @@ binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
 [vars]
-ALLOWED_ORIGINS = "http://localhost:4321,http://localhost:8787"
+ALLOWED_ORIGINS = ""
 
 [env.local]
 name = "edge-toolbox-local"
