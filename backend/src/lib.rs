@@ -1,4 +1,5 @@
 mod developer;
+mod dns;
 mod routes;
 mod storage;
 
@@ -17,6 +18,10 @@ pub enum ApiError {
     PayloadTooLarge,
     #[error("storage unavailable")]
     StorageUnavailable,
+    #[error("rate limit exceeded")]
+    RateLimited,
+    #[error("upstream request failed")]
+    UpstreamError,
 }
 
 impl ApiError {
@@ -27,6 +32,8 @@ impl ApiError {
             ApiError::InvalidParameter(_) => 400,
             ApiError::PayloadTooLarge => 413,
             ApiError::StorageUnavailable => 503,
+            ApiError::RateLimited => 429,
+            ApiError::UpstreamError => 502,
         }
     }
     fn code(&self) -> &'static str {
@@ -36,6 +43,8 @@ impl ApiError {
             ApiError::InvalidParameter(_) => "INVALID_PARAMETER",
             ApiError::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
             ApiError::StorageUnavailable => "STORAGE_UNAVAILABLE",
+            ApiError::RateLimited => "RATE_LIMITED",
+            ApiError::UpstreamError => "UPSTREAM_ERROR",
         }
     }
     fn body(&self) -> Value {
@@ -71,6 +80,7 @@ fn with_cors(mut res: Response, origin: Option<String>) -> Result<Response> {
 fn json_response(body: Value, status: u16, origin: Option<String>) -> Result<Response> {
     let mut res = Response::from_json(&body)?.with_status(status);
     res.headers_mut().set("Content-Type", "application/json")?;
+    res.headers_mut().set("Cache-Control", "no-store")?;
     with_cors(res, origin)
 }
 
@@ -160,6 +170,7 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         "/api/v1/qr",
         "/api/v1/shorten",
         "/api/v1/paste",
+        "/api/v1/dns",
     ];
     const POST_ROUTES: &[&str] = &[
         "/api/v1/echo",
@@ -189,6 +200,26 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return with_cors(res, origin);
     }
 
+    if matches!(
+        path.as_str(),
+        "/api/v1/shorten" | "/api/v1/paste" | "/api/v1/qr" | "/api/v1/password" | "/api/v1/random"
+    ) {
+        if let Ok(limiter) = env.rate_limiter("ABUSE_LIMITER") {
+            let key = req
+                .headers()
+                .get("CF-Connecting-IP")
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "unknown".into());
+            if let Ok(outcome) = limiter.limit(key).await {
+                if !outcome.success {
+                    let e = ApiError::RateLimited;
+                    return json_response(e.body(), e.status(), origin);
+                }
+            }
+        }
+    }
+
     let kv = env.kv("STORAGE").ok();
 
     if let Some(id) = storage::short_path(&req) {
@@ -215,6 +246,29 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             return json_response(e.body(), e.status(), origin);
         };
         return match storage::get_paste(kv, &id).await {
+            Ok(res) => with_cors(res, origin),
+            Err(e) => json_response(e.body(), e.status(), origin),
+        };
+    }
+
+    if path == "/api/v1/dns" {
+        if method != Method::Get {
+            let e = ApiError::MethodNotAllowed;
+            return json_response(e.body(), e.status(), origin);
+        }
+        let name = match q("name") {
+            Some(n) => n,
+            None => {
+                let e = ApiError::InvalidParameter("missing name".into());
+                return json_response(e.body(), e.status(), origin);
+            }
+        };
+        let kind = q("type").unwrap_or_else(|| "A".into());
+        let endpoint = env
+            .var("DNS_ENDPOINT")
+            .map(|v| v.to_string())
+            .unwrap_or_else(|_| "https://cloudflare-dns.com/dns-query".into());
+        return match dns::lookup(&name, &kind, &endpoint).await {
             Ok(res) => with_cors(res, origin),
             Err(e) => json_response(e.body(), e.status(), origin),
         };
@@ -368,11 +422,7 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         Ok(data) => (ok_body(data), 200),
         Err(e) => (e.body(), e.status()),
     };
-    let mut res = json_response(body, status, origin)?;
-    if !matches!(path.as_str(), "/api/v1/health" | "/api/v1/version") {
-        res.headers_mut().set("Cache-Control", "no-store")?;
-    }
-    Ok(res)
+    json_response(body, status, origin)
 }
 
 #[cfg(test)]

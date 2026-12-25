@@ -700,6 +700,77 @@
           }
         }
       }
+    },
+    "/api/v1/dns": {
+      "get": {
+        "summary": "Resolve DNS records via Cloudflare DoH JSON API",
+        "tags": [
+          "Network"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "description": "Domain name (IP addresses and URLs rejected)"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "A",
+                "AAAA",
+                "TXT",
+                "MX",
+                "NS",
+                "CNAME"
+              ]
+            },
+            "description": "Record type, default A"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DoH Status, Question and Answer fields",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "Status": 0,
+                    "Question": [
+                      {
+                        "name": "example.com.",
+                        "type": "A"
+                      }
+                    ],
+                    "Answer": [
+                      {
+                        "name": "example.com.",
+                        "type": "A",
+                        "TTL": 60,
+                        "data": "93.184.216.34"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name or type"
+          },
+          "502": {
+            "description": "DoH provider error or timeout"
+          }
+        }
+      }
     }
   }
 }

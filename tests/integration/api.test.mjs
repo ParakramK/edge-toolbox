@@ -156,6 +156,45 @@ describe("worker http", () => {
     expect((await fetch(`${base}/api/v1/paste`, { method: "POST", body: "{}" })).status).toBe(400);
     expect((await fetch(`${base}/api/v1/paste/notanid1234567`)).status).toBe(404);
   });
+  it("dns via local DoH fixture: valid, invalid, upstream error, timeout, method", async () => {
+    const ok = await fetch(`${base}/api/v1/dns?name=example.com&type=A`);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("public, max-age=60");
+    const j = await ok.json();
+    expect(j.data.Status).toBe(0);
+    expect(j.data.Answer[0].data).toBe("93.184.216.34");
+    expect(j.data.Internal).toBeUndefined();
+    expect((await fetch(`${base}/api/v1/dns?name=127.0.0.1`)).status).toBe(400);
+    expect((await fetch(`${base}/api/v1/dns?name=example.com&type=ANY`)).status).toBe(400);
+    expect((await fetch(`${base}/api/v1/dns`)).status).toBe(400);
+    const fail = await fetch(`${base}/api/v1/dns?name=fail.example`);
+    expect(fail.status).toBe(502);
+    expect((await fail.json()).error.code).toBe("UPSTREAM_ERROR");
+    const badBody = await fetch(`${base}/api/v1/dns?name=badbody.example`);
+    expect(badBody.status).toBe(502);
+    expect((await badBody.json()).error.code).toBe("UPSTREAM_ERROR");
+    const slow = await fetch(`${base}/api/v1/dns?name=slow.example`);
+    expect(slow.status).toBe(502);
+    expect((await fetch(`${base}/api/v1/dns?name=example.com`, { method: "POST" })).status).toBe(405);
+  }, 10000);
+  it("rate limits password endpoint with 429 envelope and CORS", async () => {
+    const headers = { Origin: "http://localhost:4321" };
+    let allowed = 0;
+    for (let i = 0; i < 100; i++) {
+      const r = await fetch(`${base}/api/v1/password?length=8`, { headers });
+      if (r.status === 429) break;
+      expect(r.status).toBe(200);
+      allowed++;
+    }
+    expect(allowed).toBeGreaterThan(0);
+    const limited = await fetch(`${base}/api/v1/password?length=8`, {
+      headers: { ...headers, "X-Forwarded-For": "203.0.113.99" },
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("cache-control")).toBe("no-store");
+    expect(limited.headers.get("access-control-allow-origin")).toBe("http://localhost:4321");
+    expect((await limited.json()).error.code).toBe("RATE_LIMITED");
+  });
   it("cors preflight only for allowlisted origin", async () => {
     const ok = await fetch(`${base}/api/v1/health`, { method: "OPTIONS", headers: { Origin: "http://localhost:4321" } });
     expect(ok.headers.get("access-control-allow-origin")).toBe("http://localhost:4321");

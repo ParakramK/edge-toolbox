@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("homepage renders hero, count and catalogue", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Small tools. Powerful APIs." })).toBeVisible();
-  await expect(page.getByText("24 endpoints")).toBeVisible();
+  await expect(page.getByText("25 endpoints")).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "/api/v1/health" })).toContainText("GET");
   await expect(page.getByRole("link", { name: "Reference" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Paste", exact: true })).toBeVisible();
@@ -15,7 +15,7 @@ test("navigation and documentation page", async ({ page }) => {
   await page.getByRole("link", { name: "Docs", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Documentation" })).toBeVisible();
   await expect(page.getByText("INVALID_PARAMETER").first()).toBeVisible();
-  await expect(page.getByText("24 endpoints documented.")).toBeVisible();
+  await expect(page.getByText("25 endpoints documented.")).toBeVisible();
 });
 
 test("playground executes live request against the worker", async ({ page }) => {

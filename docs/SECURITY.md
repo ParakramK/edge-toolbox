@@ -23,9 +23,11 @@
 - **Redirects (M6)**: stored targets validated as http(s) URLs at write time; redirect
   responses use 302/307 to the stored URL only; paste content served as `text/plain`
   with `X-Content-Type-Options: nosniff` + CSP `default-src 'none'` — no HTML execution.
-- **Rate limiting**: Cloudflare Rate Limiting binding (workers-rs exposes `RateLimiter`) on
-  M5/M6/abuse-prone routes; key = `req.cf` edge IP (**never** trust `X-Forwarded-For`).
-  Document: per-IP limits are best-effort at the edge.
+- **Rate limiting**: Cloudflare Rate Limiting binding `ABUSE_LIMITER` on `shorten`, `paste`,
+  `qr`, `password`, `random` (30 requests / 60s production; 100 / 60s local so the full
+  integration suite shares one counter). Key = `CF-Connecting-IP` (**never** `X-Forwarded-For`);
+  exceeded requests get `429 RATE_LIMITED`. Limits are approximate and per Cloudflare location,
+  and a shared NAT IP affects all users behind it.
 - **Secrets**: only via `wrangler secret put` / dashboard; `.dev.vars` gitignored; CI uses
   env secrets. Nothing sensitive in wrangler config or source. `cargo audit` + `pnpm audit` in CI.
 - **Cache policy**: `no-store` on echo/json/base64/password/random/uuid/storage responses;

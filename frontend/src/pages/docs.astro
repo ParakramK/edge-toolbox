@@ -24,7 +24,7 @@ const { success, data, error } = await res.json();`}</code></pre>
     <li><strong>Request bodies:</strong> max 64 KiB (413 above that). UTF-8 only; malformed JSON returns 400.</li>
     <li><strong>Storage:</strong> random 16-character IDs; <code>expires_in</code> between 60 and 2592000 seconds (default 86400). Shorten accepts http/https URLs only and strips nothing else; pastes are served as <code>text/plain</code> with <code>nosniff</code> and a restrictive CSP.</li>
     <li><strong>Privacy:</strong> sensitive request headers are redacted by <code>/api/v1/headers</code>. Generated passwords and secrets are never logged.</li>
-    <li><strong>Rate limiting:</strong> not enforced yet; planned for abuse-prone endpoints.</li>
+    <li><strong>Rate limiting:</strong> 30 requests / 60s per edge IP on <code>shorten</code>, <code>paste</code>, <code>qr</code>, <code>password</code>, and <code>random</code>. Limits are approximate and applied per Cloudflare location.</li>
   </ul>
 
   <h2 id="error-codes">Error codes</h2>
@@ -35,6 +35,8 @@ const { success, data, error } = await res.json();`}</code></pre>
       <tr><td>404</td><td><code>NOT_FOUND</code></td><td>Unknown route, or missing/expired short link or paste</td></tr>
       <tr><td>405</td><td><code>METHOD_NOT_ALLOWED</code></td><td>Unsupported HTTP method for that path</td></tr>
       <tr><td>413</td><td><code>PAYLOAD_TOO_LARGE</code></td><td>Request body exceeds 64 KiB</td></tr>
+      <tr><td>429</td><td><code>RATE_LIMITED</code></td><td>Rate limit exceeded for this edge IP</td></tr>
+      <tr><td>502</td><td><code>UPSTREAM_ERROR</code></td><td>DoH provider failed or timed out (5s)</td></tr>
       <tr><td>503</td><td><code>STORAGE_UNAVAILABLE</code></td><td>KV binding not configured</td></tr>
     </tbody>
   </table>

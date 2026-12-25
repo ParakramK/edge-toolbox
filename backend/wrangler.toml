@@ -10,8 +10,17 @@ directory = "../frontend/dist"
 binding = "ASSETS"
 run_worker_first = ["/api/*", "/view-paste/*"]
 
+[[ratelimits]]
+name = "ABUSE_LIMITER"
+namespace_id = "1001"
+
+[ratelimits.simple]
+limit = 30
+period = 60
+
 [vars]
 ALLOWED_ORIGINS = ""
+DNS_ENDPOINT = "https://cloudflare-dns.com/dns-query"
 
 [env.local]
 name = "edge-toolbox-local"
@@ -22,3 +31,11 @@ ALLOWED_ORIGINS = "http://localhost:4321,http://localhost:8787"
 [[env.local.kv_namespaces]]
 binding = "STORAGE"
 id = "local-dev"
+
+[[env.local.ratelimits]]
+name = "ABUSE_LIMITER"
+namespace_id = "1002"
+
+[env.local.ratelimits.simple]
+limit = 100
+period = 60

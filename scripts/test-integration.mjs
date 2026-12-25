@@ -1,14 +1,21 @@
 import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
+
+rmSync(new URL("../backend/.wrangler/state/v3/ratelimit", import.meta.url), { recursive: true, force: true });
 
 const port = process.env.API_PORT ?? "18787";
 const base = `http://localhost:${port}`;
+const fixture = spawn(process.execPath, ["tests/fixtures/doh.mjs"], { stdio: "ignore" });
 const wrangler = new URL("../node_modules/.bin/wrangler", import.meta.url).pathname;
-const proc = spawn(wrangler, ["dev", "--local", "--env", "local", "--port", port], {
+const proc = spawn(wrangler, ["dev", "--local", "--env", "local", "--port", port, "--var", "DNS_ENDPOINT:http://127.0.0.1:18789/dns-query"], {
   cwd: new URL("../backend/", import.meta.url).pathname,
   detached: true,
   stdio: ["ignore", "pipe", "pipe"],
 });
-const killTree = () => { try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); } };
+const killTree = () => {
+  try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); }
+  fixture.kill("SIGKILL");
+};
 process.on("SIGTERM", () => { killTree(); process.exit(0); });
 process.on("SIGINT", () => { killTree(); process.exit(0); });
 process.on("exit", killTree);

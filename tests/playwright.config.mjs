@@ -6,7 +6,7 @@ export default defineConfig({
   expect: { timeout: 5000 },
   use: { baseURL: "http://localhost:18788" },
   webServer: {
-    command: "pnpm exec wrangler dev --local --env local --port 18788",
+    command: "rm -rf .wrangler/state/v3/ratelimit && pnpm exec wrangler dev --local --env local --port 18788 --var DNS_ENDPOINT:http://127.0.0.1:18789/dns-query",
     cwd: "../backend",
     url: "http://localhost:18788/api/v1/health",
     timeout: 120000,

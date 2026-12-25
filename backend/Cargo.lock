@@ -103,6 +103,7 @@ dependencies = [
  "thiserror",
  "url",
  "uuid",
+ "web-sys",
  "worker",
 ]
 
