@@ -39,5 +39,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm test:integration
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
