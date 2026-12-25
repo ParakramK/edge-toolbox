@@ -10,5 +10,9 @@
     "test:integration": "node scripts/test-integration.mjs",
     "test:e2e": "node -e \"console.error('e2e: not implemented until M4'); process.exit(1)\"",
     "test": "pnpm test:unit && pnpm test:integration"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0",
+    "vitest": "5.1.2"
   }
 }

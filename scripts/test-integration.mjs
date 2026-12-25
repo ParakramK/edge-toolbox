@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 
-const wrangler = new URL("../tests/node_modules/.bin/wrangler", import.meta.url).pathname;
+const wrangler = new URL("../node_modules/.bin/wrangler", import.meta.url).pathname;
 const proc = spawn(wrangler, ["dev", "--local", "--port", "8787"], {
   cwd: new URL("../backend/", import.meta.url).pathname,
   detached: true,
@@ -28,7 +28,7 @@ if (!up) {
 }
 console.log("Worker ready");
 
-const vitest = new URL("../tests/node_modules/.bin/vitest", import.meta.url).pathname;
+const vitest = new URL("../node_modules/.bin/vitest", import.meta.url).pathname;
 const test = spawn(vitest, ["run", "--config", "vitest.config.mjs"], {
   cwd: new URL("../tests/", import.meta.url).pathname,
   stdio: "inherit",
