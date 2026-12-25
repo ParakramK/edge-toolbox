@@ -36,7 +36,7 @@ jobs:
         with:
           runtime: node@22
           install: false
-      - run: cargo install -q cargo-audit
+      - run: command -v cargo-audit >/dev/null || cargo install -q cargo-audit
       - name: Audit dependencies and report high/critical findings
         env:
           GH_TOKEN: ${{ github.token }}
