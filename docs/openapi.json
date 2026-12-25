@@ -537,6 +537,169 @@
           }
         }
       }
+    },
+    "/api/v1/shorten": {
+      "post": {
+        "summary": "Shorten an http(s) URL with KV",
+        "tags": [
+          "Storage"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "expires_in": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 2592000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Short link ID",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "0lf0uWr_ZI6rAK90",
+                    "expires_in": 86400
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid URL or TTL"
+          },
+          "503": {
+            "description": "KV binding not configured"
+          }
+        }
+      }
+    },
+    "/api/v1/paste": {
+      "post": {
+        "summary": "Store text or Markdown in KV",
+        "tags": [
+          "Storage"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "content"
+                ],
+                "properties": {
+                  "content": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "expires_in": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 2592000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paste ID",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "OWbSELr-v8negWCc",
+                    "expires_in": 86400
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid content or TTL"
+          },
+          "503": {
+            "description": "KV binding not configured"
+          }
+        }
+      }
+    },
+    "/api/v1/paste/{id}": {
+      "get": {
+        "summary": "Read a paste as plain text (safe for Markdown viewer)",
+        "tags": [
+          "Storage"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plain text paste with nosniff and CSP headers"
+          },
+          "404": {
+            "description": "Paste not found or expired"
+          },
+          "503": {
+            "description": "KV binding not configured"
+          }
+        }
+      }
+    },
+    "/s/{id}": {
+      "get": {
+        "summary": "Redirect to a shortened URL",
+        "tags": [
+          "Storage"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect"
+          },
+          "404": {
+            "description": "Link not found or expired"
+          }
+        }
+      }
     }
   }
 }

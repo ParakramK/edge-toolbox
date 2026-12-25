@@ -8,7 +8,9 @@
     "lint": "astro check"
   },
   "dependencies": {
-    "astro": "7.5.3"
+    "astro": "7.5.3",
+    "markdown-it": "15.2.1",
+    "highlight.js": "11.13.0"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

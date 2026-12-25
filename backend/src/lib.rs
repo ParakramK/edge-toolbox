@@ -1,5 +1,6 @@
 mod developer;
 mod routes;
+mod storage;
 
 use serde_json::{json, Map, Value};
 use worker::*;
@@ -14,6 +15,8 @@ pub enum ApiError {
     InvalidParameter(String),
     #[error("payload too large")]
     PayloadTooLarge,
+    #[error("storage unavailable")]
+    StorageUnavailable,
 }
 
 impl ApiError {
@@ -23,6 +26,7 @@ impl ApiError {
             ApiError::MethodNotAllowed => 405,
             ApiError::InvalidParameter(_) => 400,
             ApiError::PayloadTooLarge => 413,
+            ApiError::StorageUnavailable => 503,
         }
     }
     fn code(&self) -> &'static str {
@@ -31,6 +35,7 @@ impl ApiError {
             ApiError::MethodNotAllowed => "METHOD_NOT_ALLOWED",
             ApiError::InvalidParameter(_) => "INVALID_PARAMETER",
             ApiError::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
+            ApiError::StorageUnavailable => "STORAGE_UNAVAILABLE",
         }
     }
     fn body(&self) -> Value {
@@ -153,6 +158,8 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         "/api/v1/password",
         "/api/v1/http-status",
         "/api/v1/qr",
+        "/api/v1/shorten",
+        "/api/v1/paste",
     ];
     const POST_ROUTES: &[&str] = &[
         "/api/v1/echo",
@@ -160,7 +167,40 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         "/api/v1/base64",
         "/api/v1/url-encode",
         "/api/v1/url-decode",
+        "/api/v1/shorten",
+        "/api/v1/paste",
     ];
+
+    let kv = env.kv("STORAGE").ok();
+
+    if let Some(id) = storage::short_path(&req) {
+        if method != Method::Get {
+            let e = ApiError::MethodNotAllowed;
+            return json_response(e.body(), e.status(), origin);
+        }
+        let Some(kv) = &kv else {
+            let e = ApiError::StorageUnavailable;
+            return json_response(e.body(), e.status(), origin);
+        };
+        return match storage::redirect(kv, &id).await {
+            Ok(res) => with_cors(res, origin),
+            Err(e) => json_response(e.body(), e.status(), origin),
+        };
+    }
+    if let Some(id) = storage::paste_path(&req) {
+        if method != Method::Get {
+            let e = ApiError::MethodNotAllowed;
+            return json_response(e.body(), e.status(), origin);
+        }
+        let Some(kv) = &kv else {
+            let e = ApiError::StorageUnavailable;
+            return json_response(e.body(), e.status(), origin);
+        };
+        return match storage::get_paste(kv, &id).await {
+            Ok(res) => with_cors(res, origin),
+            Err(e) => json_response(e.body(), e.status(), origin),
+        };
+    }
 
     if path == "/api/v1/qr" {
         if method != Method::Get {
@@ -287,6 +327,16 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             Ok(
                 json!({"result": developer::url_decode(&developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?)?}),
             )
+        }
+        ("/api/v1/shorten", Method::Post) => {
+            let Some(kv) = &kv else { return Err(ApiError::StorageUnavailable) };
+            let mut req = req;
+            storage::shorten(&mut req, kv).await
+        }
+        ("/api/v1/paste", Method::Post) => {
+            let Some(kv) = &kv else { return Err(ApiError::StorageUnavailable) };
+            let mut req = req;
+            storage::create_paste(&mut req, kv).await
         }
         (p, _) if GET_ROUTES.contains(&p) || POST_ROUTES.contains(&p) => {
             Err(ApiError::MethodNotAllowed)

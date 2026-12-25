@@ -32,7 +32,10 @@ pnpm test:integration
 cd backend && pnpm exec wrangler deploy`}</code></pre>
   <p>Requires Rust with the <code>wasm32-unknown-unknown</code> target, OpenSSL dev headers,
     Node 22+, pnpm and a Cloudflare account. Configure <code>ALLOWED_ORIGINS</code> in
-    <code>backend/wrangler.toml</code>. External provider secrets (milestone 5+) are set with
+    <code>backend/wrangler.toml</code>. For storage endpoints, create a KV namespace
+    (<code>wrangler kv namespace create STORAGE</code>) and add a top-level
+    <code>[[kv_namespaces]]</code> binding with its ID; local dev uses <code>--env local</code>
+    with simulated KV. External provider secrets (milestone 5+) are set with
     <code>wrangler secret put</code>.</p>
 
   <h2>Endpoint reference</h2>

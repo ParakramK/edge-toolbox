@@ -128,6 +128,34 @@ describe("worker http", () => {
     expect((await fetch(`${base}/api/v1/uuid`, { method: "POST" })).status).toBe(405);
     expect((await fetch(`${base}/api/v1/echo`)).status).toBe(405);
   });
+  it("KV shorten + redirect + validation", async () => {
+    const res = await fetch(`${base}/api/v1/shorten`, {
+      method: "POST", body: JSON.stringify({ url: "https://example.com/path?a=1", expires_in: 120 }),
+    });
+    expect(res.status).toBe(200);
+    const { id } = (await res.json()).data;
+    expect(id).toHaveLength(16);
+    const r = await fetch(`${base}/s/${id}`, { redirect: "manual" });
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("https://example.com/path?a=1");
+    expect((await fetch(`${base}/api/v1/shorten`, { method: "POST", body: '{"url":"javascript:alert(1)"}' })).status).toBe(400);
+    expect((await fetch(`${base}/api/v1/shorten`, { method: "POST", body: '{"url":"https://example.com","expires_in":1}' })).status).toBe(400);
+  });
+  it("KV paste create/read + safe headers + validation", async () => {
+    const res = await fetch(`${base}/api/v1/paste`, {
+      method: "POST", body: JSON.stringify({ content: "<script>alert(1)</script>", expires_in: 120 }),
+    });
+    expect(res.status).toBe(200);
+    const { id } = (await res.json()).data;
+    const r = await fetch(`${base}/api/v1/paste/${id}`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toContain("text/plain");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(await r.text()).toBe("<script>alert(1)</script>");
+    expect((await fetch(`${base}/api/v1/paste`, { method: "POST", body: "{}" })).status).toBe(400);
+    expect((await fetch(`${base}/api/v1/paste/notanid1234567`)).status).toBe(404);
+  });
   it("cors preflight only for allowlisted origin", async () => {
     const ok = await fetch(`${base}/api/v1/health`, { method: "OPTIONS", headers: { Origin: "http://localhost:4321" } });
     expect(ok.headers.get("access-control-allow-origin")).toBe("http://localhost:4321");

@@ -16,7 +16,7 @@ const catalog = endpoints.map((e) => ({
     <div class="row">
       <div>
         <label for="base">Base URL</label>
-        <input id="base" value="http://localhost:8787" />
+        <input id="base" />
       </div>
       <div>
         <label for="endpoint">Endpoint</label>
@@ -58,6 +58,7 @@ const catalog = endpoints.map((e) => ({
   </div>
   <script is:inline define:vars={{ catalog }}>
     const $ = (id) => document.getElementById(id);
+    $("base").value = location.origin;
     const endpointSel = $("endpoint");
     const methodSel = $("method");
 

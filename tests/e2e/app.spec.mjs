@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("homepage renders hero, count and catalogue", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Small tools. Powerful APIs." })).toBeVisible();
-  await expect(page.getByText("20 endpoints")).toBeVisible();
+  await expect(page.getByText("24 endpoints")).toBeVisible();
   await expect(page.getByText("GET /api/v1/health")).toBeVisible();
   await expect(page.getByRole("link", { name: "Documentation link" }).first()).toBeVisible();
 });
@@ -13,7 +13,7 @@ test("navigation and documentation page", async ({ page }) => {
   await page.getByRole("link", { name: "Docs", exact: true }).click();
   await expect(page.getByRole("heading", { name: "API documentation" })).toBeVisible();
   await expect(page.getByText("400 INVALID_PARAMETER")).toBeVisible();
-  await expect(page.getByText("20 endpoints documented.")).toBeVisible();
+  await expect(page.getByText("24 endpoints documented.")).toBeVisible();
 });
 
 test("playground executes live request against the worker", async ({ page }) => {
@@ -35,6 +35,22 @@ test("playground error state and copy buttons", async ({ page, context }) => {
   await page.getByRole("button", { name: "Copy cURL" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("curl -X GET");
+});
+
+test("paste viewer renders Markdown with syntax highlighting and blocks raw HTML", async ({ page, request }) => {
+  const create = await request.post("http://localhost:18788/api/v1/paste", {
+    data: {
+      content: "# Hello\n\n```rust\nfn main() {}\n```\n\n<script>window.__xss = 1</script>\n",
+      expires_in: 120,
+    },
+  });
+  expect(create.status()).toBe(200);
+  const id = (await create.json()).data.id;
+  await page.goto(`/paste?id=${id}`);
+  await expect(page.getByRole("heading", { name: "Hello" })).toBeVisible();
+  await expect(page.locator("#output code.language-rust")).toBeVisible();
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  expect(await page.locator("#output script").count()).toBe(0);
 });
 
 test("theme switching and responsive layout", async ({ page }) => {

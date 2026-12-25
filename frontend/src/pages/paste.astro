@@ -1,0 +1,122 @@
+---
+import Base from "../layouts/Base.astro";
+const pasteId = Astro.url.searchParams.get("id") ?? "";
+---
+<Base title="Paste viewer" description="View pastes with Markdown rendering and syntax highlighting.">
+  <h1>Paste viewer</h1>
+  <p class="subtitle">Renders Markdown and highlights code blocks. Raw HTML in pastes is never executed.</p>
+  <div class="card">
+    <div class="row">
+      <div>
+        <label for="id">Paste ID</label>
+        <input id="id" value={pasteId} />
+      </div>
+      <div>
+        <label for="api">API base URL</label>
+        <input id="api" />
+      </div>
+    </div>
+    <div class="actions">
+      <button id="load" class="primary" type="button">Load paste</button>
+      <button id="copy" type="button">Copy raw</button>
+      <button id="toggle" type="button">Toggle Markdown</button>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="output" class="paste-output"></div>
+  </div>
+</Base>
+<script>
+  import MarkdownIt from "markdown-it";
+  import hljs from "highlight.js/lib/core";
+  import bash from "highlight.js/lib/languages/bash";
+  import css from "highlight.js/lib/languages/css";
+  import json from "highlight.js/lib/languages/json";
+  import javascript from "highlight.js/lib/languages/javascript";
+  import python from "highlight.js/lib/languages/python";
+  import rust from "highlight.js/lib/languages/rust";
+  import typescript from "highlight.js/lib/languages/typescript";
+  import xml from "highlight.js/lib/languages/xml";
+  import yaml from "highlight.js/lib/languages/yaml";
+  import "highlight.js/styles/github.css";
+
+  for (const [name, lang] of Object.entries({ bash, css, json, javascript, python, rust, typescript, xml, yaml })) {
+    hljs.registerLanguage(name, lang);
+  }
+
+  const md = new MarkdownIt({
+    html: false,
+    linkify: false,
+    typographer: false,
+    highlight(code, lang) {
+      const language = lang && hljs.getLanguage(lang) ? lang : null;
+      const html = language ? hljs.highlight(code, { language }).value : hljs.highlightAuto(code).value;
+      const cls = language ? ` class="language-${language.replace(/[^a-z0-9_-]/gi, "")}"` : "";
+      return `<pre class="hljs"><code${cls}>${html}</code></pre>`;
+    },
+  });
+  md.validateLink = (url) => /^(https?:|mailto:|#|\/)/i.test(url);
+
+  const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement;
+  ($("api") as HTMLInputElement).value = location.origin;
+  let raw = "";
+  let renderMd = true;
+
+  const looksLikeMarkdown = (text: string) =>
+    /^#{1,6}\s|^```|^[-*+]\s|^>\s|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:/m.test(text);
+
+  const render = () => {
+    const out = $("output");
+    if (renderMd && looksLikeMarkdown(raw)) {
+      out.innerHTML = md.render(raw);
+    } else if (raw) {
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.textContent = raw;
+      pre.className = "hljs";
+      pre.appendChild(code);
+      out.replaceChildren(pre);
+      try { hljs.highlightElement(code); } catch {}
+    } else {
+      out.textContent = "";
+    }
+    $("toggle").textContent = renderMd ? "Toggle Markdown" : "Markdown off";
+  };
+
+  $("load").addEventListener("click", async () => {
+    const id = ($("id") as HTMLInputElement).value.trim();
+    if (!/^[A-Za-z0-9_-]{16}$/.test(id)) {
+      $("status").textContent = "Invalid paste ID";
+      return;
+    }
+    $("status").textContent = "Loading...";
+    try {
+      const res = await fetch(`${($("api") as HTMLInputElement).value.replace(/\/$/, "")}/api/v1/paste/${id}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      raw = await res.text();
+      $("status").textContent = `Loaded ${raw.length} bytes`;
+      render();
+    } catch (err: any) {
+      $("status").textContent = `Error: ${err.message}`;
+    }
+  });
+  $("copy").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(raw);
+    $("copy").textContent = "Copied";
+    setTimeout(() => ($("copy").textContent = "Copy raw"), 1200);
+  });
+  $("toggle").addEventListener("click", () => { renderMd = !renderMd; render(); });
+  const idFromUrl = new URLSearchParams(location.search).get("id");
+  if (idFromUrl) {
+    ($("id") as HTMLInputElement).value = idFromUrl;
+    $("load").click();
+  }
+</script>
+<style is:global>
+  .paste-output pre { padding: 1rem; }
+  .paste-output table { border-collapse: collapse; }
+  .paste-output th, .paste-output td { border: 1px solid var(--border); padding: 0.4rem 0.7rem; }
+  .paste-output img { max-width: 100%; }
+  .hljs { background: var(--surface); color: var(--fg); }
+  [data-theme="dark"] .hljs { background: var(--surface); }
+  [data-theme="dark"] .hljs-keyword, [data-theme="dark"] .hljs-string, [data-theme="dark"] .hljs-title { color: #93c5fd; }
+</style>

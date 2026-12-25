@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 const port = process.env.API_PORT ?? "18787";
 const base = `http://localhost:${port}`;
 const wrangler = new URL("../node_modules/.bin/wrangler", import.meta.url).pathname;
-const proc = spawn(wrangler, ["dev", "--local", "--port", port], {
+const proc = spawn(wrangler, ["dev", "--local", "--env", "local", "--port", port], {
   cwd: new URL("../backend/", import.meta.url).pathname,
   detached: true,
   stdio: ["ignore", "pipe", "pipe"],
