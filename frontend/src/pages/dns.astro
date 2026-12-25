@@ -1,0 +1,82 @@
+---
+import Base from "../layouts/Base.astro";
+const types = ["A", "AAAA", "TXT", "MX", "NS", "CNAME"];
+---
+<Base title="DNS lookup" description="Resolve DNS records via Cloudflare DNS-over-HTTPS.">
+  <h1>DNS lookup</h1>
+  <p class="subtitle">Resolve A, AAAA, TXT, MX, NS and CNAME records through the edge DoH API.</p>
+  <div class="card">
+    <div class="row">
+      <div>
+        <label for="name">Domain name</label>
+        <input id="name" placeholder="example.com" />
+      </div>
+      <div style="flex: 0 1 140px">
+        <label for="type">Record type</label>
+        <select id="type">{types.map((t) => <option>{t}</option>)}</select>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="lookup" class="primary" type="button">Resolve</button>
+      <button id="copy" type="button">Copy JSON</button>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="output"></div>
+  </div>
+</Base>
+<script>
+  const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement;
+  const typeSel = document.getElementById("type") as HTMLSelectElement;
+  let json = "";
+
+  $("lookup").addEventListener("click", async () => {
+    const name = ($("name") as HTMLInputElement).value.trim();
+    const type = typeSel.value;
+    $("status").textContent = "Resolving...";
+    $("output").textContent = "";
+    json = "";
+    const params = new URLSearchParams({ name, type });
+    try {
+      const res = await fetch(`/api/v1/dns?${params}`);
+      const body = await res.json();
+      json = JSON.stringify(body, null, 2);
+      if (!res.ok) throw new Error(body.error?.message ?? `HTTP ${res.status}`);
+      const answers = body.data.Answer ?? [];
+      $("status").textContent = `Status ${body.data.Status} - ${answers.length} answer(s)`;
+      const wrap = document.createElement("div");
+      if (answers.length === 0) {
+        wrap.textContent = "No answers for this record type.";
+      } else {
+        const table = document.createElement("table");
+        table.innerHTML = "<thead><tr><th>Name</th><th>Type</th><th>TTL</th><th>Data</th></tr></thead>";
+        const tbody = document.createElement("tbody");
+        for (const a of answers) {
+          const row = document.createElement("tr");
+          for (const key of ["name", "type", "TTL", "data"]) {
+            const cell = document.createElement("td");
+            cell.textContent = String(a[key] ?? "");
+            row.appendChild(cell);
+          }
+          tbody.appendChild(row);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+      }
+      $("output").replaceChildren(wrap);
+    } catch (err: any) {
+      $("status").textContent = `Error: ${err.message}`;
+    }
+  });
+  $("copy").addEventListener("click", async () => {
+    if (!json) return;
+    await navigator.clipboard.writeText(json);
+    $("copy").textContent = "Copied";
+    setTimeout(() => ($("copy").textContent = "Copy JSON"), 1200);
+  });
+  const q = new URLSearchParams(location.search);
+  if (q.get("name")) {
+    ($("name") as HTMLInputElement).value = q.get("name")!;
+    if (q.get("type")) typeSel.value = q.get("type")!;
+    $("lookup").click();
+  }
+</script>

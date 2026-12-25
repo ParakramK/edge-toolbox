@@ -45,6 +45,9 @@ OpenAPI 3.x finalized to match implemented endpoints only, GitHub Actions CI (fm
 unit, wasm build, integration, frontend build, e2e, audits), README/DEPLOYMENT/DEVELOPMENT
 docs, LICENSE, release checklist.
 
+## Internal notes (deferred)
+- `RUSTSEC-2026-0555`: `chrono-tz` is unmaintained (INFO, no patched version; `cargo audit` allows it as a warning). Migrate time/timezone handling from `chrono` + `chrono-tz` to maintained `jiff` (`js` + `tzdb-bundle-platform` features on `wasm32-unknown-unknown`) in a later milestone; measure WASM bundle size against 348K gzip before committing to the swap. Recommended alternative per advisory: https://github.com/chronotope/chrono/issues/1768.
+
 ## Commands (from M1)
 `pnpm test:unit` · `pnpm test:integration` (auto wrangler lifecycle) · `pnpm test:e2e` (M4) ·
 `pnpm test` (only runs stages that exist; report prints only what ran).

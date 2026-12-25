@@ -1,0 +1,42 @@
+name: Dependency audit
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: cargo install -q cargo-audit
+      - name: Audit dependencies and report high/critical findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## cargo audit"
+            cargo audit --file backend/Cargo.lock 2>&1 || echo "CARGO_AUDIT_FOUND"
+            echo "## pnpm audit (high/critical)"
+            pnpm audit --audit-level high 2>&1 || echo "PNPM_AUDIT_FOUND"
+          } > audit.txt
+          cat audit.txt
+          if grep -qE "CARGO_AUDIT_FOUND|PNPM_AUDIT_FOUND" audit.txt; then
+            existing=$(gh issue list --state open --search '"Dependency audit findings" in:title' --json number --jq '.[0].number // empty')
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body-file audit.txt
+            else
+              gh issue create --title "Dependency audit findings" --body-file audit.txt
+            fi
+          fi

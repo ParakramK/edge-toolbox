@@ -36,8 +36,6 @@ jobs:
       - run: cargo clippy --manifest-path backend/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path backend/Cargo.toml
       - run: cargo build --manifest-path backend/Cargo.toml --target wasm32-unknown-unknown --release
-      - run: cargo install -q cargo-audit && cargo audit --file backend/Cargo.lock
-      - run: pnpm audit --audit-level high
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm test:integration

@@ -68,6 +68,17 @@ test("shareable /view-paste/:id shows only rendered content", async ({ page, req
   await expect(page.locator("input, textarea")).toHaveCount(0);
 });
 
+test("DNS UI resolves a domain and renders answers", async ({ page }) => {
+  await page.goto("/dns");
+  await page.locator("#name").fill("example.com");
+  await page.getByRole("button", { name: "Resolve" }).click();
+  await expect(page.locator("#status")).toContainText("Status 0");
+  await expect(page.getByRole("cell", { name: "93.184.216.34" })).toBeVisible();
+  await page.locator("#name").fill("fail.example");
+  await page.getByRole("button", { name: "Resolve" }).click();
+  await expect(page.locator("#status")).toContainText("Error:");
+});
+
 test("shorten UI creates a working short link", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/shorten");
