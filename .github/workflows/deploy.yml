@@ -48,12 +48,13 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os
-          origins = os.environ["ALLOWED_ORIGINS"]
+          origins = os.environ.get("ALLOWED_ORIGINS", "").strip()
           kv_id = os.environ["KV_NAMESPACE_ID"]
-          assert origins and kv_id, "ALLOWED_ORIGINS and KV_NAMESPACE_ID secrets are required"
+          assert kv_id, "KV_NAMESPACE_ID secret is required"
           p = "backend/wrangler.toml"
           s = open(p).read()
-          s = s.replace('ALLOWED_ORIGINS = ""', f"ALLOWED_ORIGINS = {json.dumps(origins)}", 1)
+          if origins:
+              s = s.replace('ALLOWED_ORIGINS = ""', f"ALLOWED_ORIGINS = {json.dumps(origins)}", 1)
           s += f'\n[[kv_namespaces]]\nbinding = "STORAGE"\nid = {json.dumps(kv_id)}\n'
           open(p, "w").write(s)
           PY
