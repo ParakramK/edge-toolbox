@@ -1,15 +1,31 @@
 ---
 import Base from "../layouts/Base.astro";
-const pasteId = Astro.url.searchParams.get("id") ?? "";
 ---
-<Base title="Paste viewer" description="View pastes with Markdown rendering and syntax highlighting.">
-  <h1>Paste viewer</h1>
-  <p class="subtitle">Renders Markdown and highlights code blocks. Raw HTML in pastes is never executed.</p>
+<Base title="Paste" description="Create and view pastes with Markdown rendering and syntax highlighting.">
+  <h1>Paste</h1>
+  <p class="subtitle">Store text or Markdown at the edge. Raw HTML in pastes is never executed.</p>
+  <div class="card">
+    <h2 style="margin-top: 0; font-size: 1.1rem">Create a paste</h2>
+    <label for="content">Content (Markdown and fenced code blocks supported)</label>
+    <textarea id="content" rows="6"></textarea>
+    <div class="row" style="margin-top: 0.75rem">
+      <div>
+        <label for="ttl">Expires in (seconds, 60-2592000)</label>
+        <input id="ttl" type="number" value="86400" min="60" max="2592000" />
+      </div>
+    </div>
+    <div class="actions">
+      <button id="create" class="primary" type="button">Create paste</button>
+    </div>
+    <div id="create-status" role="status" aria-live="polite"></div>
+  </div>
+
+  <h2>View a paste</h2>
   <div class="card">
     <div class="row">
       <div>
         <label for="id">Paste ID</label>
-        <input id="id" value={pasteId} />
+        <input id="id" />
       </div>
       <div>
         <label for="api">API base URL</label>
@@ -57,6 +73,7 @@ const pasteId = Astro.url.searchParams.get("id") ?? "";
   md.validateLink = (url) => /^(https?:|mailto:|#|\/)/i.test(url);
 
   const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement;
+  const apiBase = () => ($("api") as HTMLInputElement).value.replace(/\/$/, "");
   ($("api") as HTMLInputElement).value = location.origin;
   let raw = "";
   let renderMd = true;
@@ -82,6 +99,27 @@ const pasteId = Astro.url.searchParams.get("id") ?? "";
     $("toggle").textContent = renderMd ? "Toggle Markdown" : "Markdown off";
   };
 
+  $("create").addEventListener("click", async () => {
+    const content = (document.getElementById("content") as HTMLTextAreaElement).value;
+    const expires_in = Number(($("ttl") as HTMLInputElement).value);
+    $("create-status").textContent = "Creating...";
+    try {
+      const res = await fetch(`${apiBase()}/api/v1/paste`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content, expires_in }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error?.message ?? `HTTP ${res.status}`);
+      const id = j.data.id;
+      ($("id") as HTMLInputElement).value = id;
+      $("create-status").textContent = `Created: ${id}`;
+      $("load").click();
+    } catch (err: any) {
+      $("create-status").textContent = `Error: ${err.message}`;
+    }
+  });
+
   $("load").addEventListener("click", async () => {
     const id = ($("id") as HTMLInputElement).value.trim();
     if (!/^[A-Za-z0-9_-]{16}$/.test(id)) {
@@ -90,7 +128,7 @@ const pasteId = Astro.url.searchParams.get("id") ?? "";
     }
     $("status").textContent = "Loading...";
     try {
-      const res = await fetch(`${($("api") as HTMLInputElement).value.replace(/\/$/, "")}/api/v1/paste/${id}`);
+      const res = await fetch(`${apiBase()}/api/v1/paste/${id}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       raw = await res.text();
       $("status").textContent = `Loaded ${raw.length} bytes`;

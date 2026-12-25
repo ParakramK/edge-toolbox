@@ -1,62 +1,82 @@
 ---
 import Base from "../layouts/Base.astro";
-import { categories, endpoints, exampleRequest, exampleResponse } from "../lib/spec";
+import { anchor, categories, endpoints, exampleRequest, exampleResponse } from "../lib/spec";
 ---
-<Base title="Documentation" description="Getting started, error codes and endpoint reference for Edge Toolbox.">
-  <h1>API documentation</h1>
-  <p class="subtitle">Generated from <a href="/openapi.json">OpenAPI 3.1</a> as the single source of truth.</p>
+<Base title="Documentation" description="Getting started, error codes, limits, self-hosting and endpoint reference for Edge Toolbox.">
+  <h1>Documentation</h1>
+  <p class="subtitle">A Rust/WASM REST API running on Cloudflare Workers. Machine-readable spec: <a href="/openapi.json">OpenAPI 3.1</a>.</p>
 
-  <h2>Getting started</h2>
-  <p>All API routes live under <code>/api/v1</code> and return JSON with a consistent envelope.
-    Local development serves the Worker at <code>http://localhost:8787</code>.</p>
-  <pre><code>{`curl http://localhost:8787/api/v1/health
-# { "success": true, "data": { "status": "ok" } }`}</code></pre>
-  <pre><code>{`const res = await fetch("http://localhost:8787/api/v1/uuid");
-const { success, data } = await res.json();`}</code></pre>
+  <h2 id="getting-started">Getting started</h2>
+  <p>API routes live under <code>/api/v1</code>. When you use this site, call them on the same origin with a relative URL. For local development, start the Worker with <code>pnpm test:integration</code> or <code>cd backend &amp;&amp; wrangler dev --local --env local</code> and use <code>http://localhost:18788</code> (or the port you chose).</p>
+  <pre><code>{`curl https://your-domain/api/v1/health
+{"success":true,"data":{"status":"ok"}}`}</code></pre>
+  <pre><code>{`const res = await fetch("/api/v1/uuid");
+const { success, data, error } = await res.json();`}</code></pre>
 
-  <h2>Authentication, error codes and rate limits</h2>
-  <p>No authentication is required for the implemented public utility endpoints.
-    Errors use <code>{"{ success: false, error: { code, message } }"}</code>:</p>
+  <h2 id="response-format">Response format</h2>
+  <p>All <code>/api/v1/*</code> responses are JSON. Success carries <code>data</code>; failure carries <code>error.code</code> and a human-readable <code>error.message</code>. There are no stack traces. The QR endpoint is the exception: it returns <code>image/svg+xml</code>, and shortened links return a <code>302</code> redirect.</p>
+  <pre><code>{`{"success":false,"error":{"code":"INVALID_PARAMETER","message":"unknown timezone: Mars/Olympus"}}`}</code></pre>
+
+  <h2 id="auth-and-limits">Authentication, CORS and limits</h2>
   <ul>
-    <li><code>400 INVALID_PARAMETER</code> - invalid query parameter or malformed body</li>
-    <li><code>404 NOT_FOUND</code> - unknown route</li>
-    <li><code>405 METHOD_NOT_ALLOWED</code> - unsupported HTTP method</li>
-    <li><code>413 PAYLOAD_TOO_LARGE</code> - body exceeds 64 KiB</li>
+    <li><strong>Authentication:</strong> none for public utility and storage endpoints. Do not send credentials to this API.</li>
+    <li><strong>CORS:</strong> same-origin calls work out of the box. Cross-origin browser calls require the origin in the optional <code>ALLOWED_ORIGINS</code> var; wildcard origins are never used. <code>OPTIONS</code> preflight is supported.</li>
+    <li><strong>Request bodies:</strong> max 64 KiB (413 above that). UTF-8 only; malformed JSON returns 400.</li>
+    <li><strong>Storage:</strong> random 16-character IDs; <code>expires_in</code> between 60 and 2592000 seconds (default 86400). Shorten accepts http/https URLs only and strips nothing else; pastes are served as <code>text/plain</code> with <code>nosniff</code> and a restrictive CSP.</li>
+    <li><strong>Privacy:</strong> sensitive request headers are redacted by <code>/api/v1/headers</code>. Generated passwords and secrets are never logged.</li>
+    <li><strong>Rate limiting:</strong> not enforced yet; planned for abuse-prone endpoints.</li>
   </ul>
-  <p>Rate limiting is planned for abuse-prone and storage endpoints; no per-IP quota is enforced yet.</p>
 
-  <h2>Self-hosting</h2>
+  <h2 id="error-codes">Error codes</h2>
+  <table>
+    <thead><tr><th>HTTP</th><th>Code</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>400</td><td><code>INVALID_PARAMETER</code></td><td>Invalid query parameter, URL, base64, JSON, or content</td></tr>
+      <tr><td>404</td><td><code>NOT_FOUND</code></td><td>Unknown route, or missing/expired short link or paste</td></tr>
+      <tr><td>405</td><td><code>METHOD_NOT_ALLOWED</code></td><td>Unsupported HTTP method for that path</td></tr>
+      <tr><td>413</td><td><code>PAYLOAD_TOO_LARGE</code></td><td>Request body exceeds 64 KiB</td></tr>
+      <tr><td>503</td><td><code>STORAGE_UNAVAILABLE</code></td><td>KV binding not configured</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="web-tools">Browser tools</h2>
+  <ul>
+    <li><a href="/playground">Interactive API Explorer</a> - try any endpoint with parameters, headers and a request body, then copy the response or cURL command.</li>
+    <li><a href="/paste">Paste / Markdown viewer</a> - create and view pastes with safe Markdown rendering and syntax highlighted code blocks.</li>
+    <li><a href="/shorten">URL shortener</a> - create short links with expiration.</li>
+  </ul>
+
+  <h2 id="self-hosting">Self-hosting and deployment</h2>
+  <p>Prerequisites: Rust with the <code>wasm32-unknown-unknown</code> target, <code>libssl-dev</code> and <code>pkg-config</code> for <code>worker-build</code>, Node 22+, pnpm, and a Cloudflare account.</p>
   <pre><code>{`pnpm install
 pnpm build
-pnpm test:integration
+pnpm test                       # unit + real Worker HTTP tests + Playwright e2e
 cd backend && pnpm exec wrangler deploy`}</code></pre>
-  <p>Requires Rust with the <code>wasm32-unknown-unknown</code> target, OpenSSL dev headers,
-    Node 22+, pnpm and a Cloudflare account. Configure <code>ALLOWED_ORIGINS</code> in
-    <code>backend/wrangler.toml</code>. For storage endpoints, create a KV namespace
-    (<code>wrangler kv namespace create STORAGE</code>) and add a top-level
-    <code>[[kv_namespaces]]</code> binding with its ID; local dev uses <code>--env local</code>
-    with simulated KV. External provider secrets (milestone 5+) are set with
-    <code>wrangler secret put</code>.</p>
+  <p>Local development and tests use <code>--env local</code> with simulated KV and localhost CORS. For production storage, create a KV namespace once:</p>
+  <pre><code>{`cd backend
+pnpm exec wrangler kv namespace create STORAGE`}</code></pre>
+  <p>CI deploy (<code>.github/workflows/deploy.yml</code>) injects bindings from GitHub Actions secrets: <code>CLOUDFLARE_API_TOKEN</code>, <code>CLOUDFLARE_ACCOUNT_ID</code>, <code>KV_NAMESPACE_ID</code> (required), and optionally <code>ALLOWED_ORIGINS</code> (comma-separated origins for cross-origin browser access). Never commit credentials.</p>
 
-  <h2>Endpoint reference</h2>
+  <h2 id="endpoint-reference">Endpoint reference</h2>
+  <p>{endpoints.length} endpoints documented. Expand an entry for its parameters, an example request and an example response.</p>
   {categories.map((category) => (
     <section>
       <h3>{category.tag}</h3>
-      <div class="grid">
-        {category.items.map((e) => (
-          <article class="card" id={`ep-${e.method.toLowerCase()}-${e.path.replace(/\W+/g, "-")}`}>
-            <div class="method">{e.method} {e.path}</div>
-            <h3>{e.summary}</h3>
+      {category.items.map((e) => (
+        <details id={anchor(e)}>
+          <summary><span>{e.method}</span>{e.path} - {e.summary}</summary>
+          <div>
             {e.params.length > 0 && (
-              <p>Parameters: {e.params.map((p) => <code>{p.name}{p.required ? " (required)" : ""}</code>).join(", ")}</p>
+              <p><strong>Parameters:</strong> {e.params.map((p) => <code>{p.name}{p.required ? " (required)" : ""}{p.description ? ` - ${p.description}` : ""}</code>).join(", ")}</p>
             )}
-            {e.hasBody && <p>Request body required (max 64 KiB).</p>}
+            {e.hasBody && <p><strong>Body:</strong> required, max 64 KiB.</p>}
+            <p><strong>Example request</strong></p>
             <pre><code>{exampleRequest(e)}</code></pre>
+            <p><strong>Example response</strong></p>
             <pre><code>{exampleResponse(e)}</code></pre>
-          </article>
-        ))}
-      </div>
+          </div>
+        </details>
+      ))}
     </section>
   ))}
-  <p>{endpoints.length} endpoints documented.</p>
 </Base>

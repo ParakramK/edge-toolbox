@@ -1,37 +1,69 @@
 ---
 import Base from "../layouts/Base.astro";
-import { categories, endpoints, exampleRequest, exampleResponse } from "../lib/spec";
+import { anchor, categories, endpoints, exampleRequest } from "../lib/spec";
+const health = endpoints.find((e) => e.path === "/api/v1/health")!;
 ---
 <Base title="Home" description="Small tools. Powerful APIs. Lightweight developer utilities running at the edge.">
-  <section style="padding-top: 3rem">
+  <section class="hero">
     <h1>Small tools. Powerful APIs.</h1>
-    <p class="subtitle">A collection of lightweight developer utilities, running at the edge.</p>
+    <p class="subtitle">A collection of lightweight developer utilities, running at the edge on Rust and Cloudflare Workers.</p>
     <div class="badges" aria-label="Project facts">
       <span class="badge">{endpoints.length} endpoints</span>
       <span class="badge">Open source</span>
+      <span class="badge">No API keys</span>
       <span class="badge">Cloudflare Workers + Rust/WASM</span>
     </div>
-    <h2 style="margin-top: 0">Quick start</h2>
-    <pre><code>{exampleRequest(endpoints.find((e) => e.path === "/api/v1/health")!)}</code></pre>
-    <p><a href="/playground">Open the interactive API explorer</a> or <a href="/docs">read the docs</a>.</p>
+    <div class="actions">
+      <a class="button primary" href="/playground">Try the API explorer</a>
+      <a class="button" href="/docs">Read the docs</a>
+    </div>
   </section>
 
+  <h2>Web tools</h2>
+  <p>Ready-to-use browser interfaces backed by the same API:</p>
+  <div class="grid tool-cards">
+    <article class="card">
+      <h3><a href="/paste">Paste / Markdown viewer</a></h3>
+      <p>Create and view text pastes. Markdown is rendered safely and code blocks are syntax highlighted.</p>
+    </article>
+    <article class="card">
+      <h3><a href="/shorten">URL shortener</a></h3>
+      <p>Shorten an http(s) link with an unguessable ID and optional expiration.</p>
+    </article>
+    <article class="card">
+      <h3><a href="/playground">Interactive API Explorer</a></h3>
+      <p>Pick an endpoint, add parameters and request bodies, send a live request, and copy cURL.</p>
+    </article>
+  </div>
+
+  <h2 id="quick-start">Quick start</h2>
+  <p>Every API endpoint returns the same JSON envelope. On <code>success</code>, the payload is in <code>data</code>; on failure, <code>error.code</code> and <code>error.message</code> describe the problem.</p>
+  <pre><code>{`curl ${exampleRequest(health)}
+{"success":true,"data":{"status":"ok"}}`}</code></pre>
+  <p>From this site's own JavaScript, use a relative URL (no CORS setup needed):</p>
+  <pre><code>{`const res = await fetch("/api/v1/uuid");
+const { success, data } = await res.json();`}</code></pre>
+  <p>See the <a href="/docs">documentation</a> for authentication, error codes, limits, and self-hosting.</p>
+
   <h2 id="catalogue">API catalogue</h2>
+  <p>Open any endpoint in the <a href="/playground">explorer</a>, or jump to its <a href="/docs#endpoint-reference">full reference</a>.</p>
   {categories.map((category) => (
     <section aria-labelledby={`cat-${category.tag.replace(/\W+/g, "-").toLowerCase()}`}>
       <h3 id={`cat-${category.tag.replace(/\W+/g, "-").toLowerCase()}`}>{category.tag}</h3>
-      <div class="grid">
-        {category.items.map((e) => (
-          <article class="card" id={`ep-${e.method.toLowerCase()}-${e.path.replace(/\W+/g, "-")}`}>
-            <div class="method">{e.method} {e.path}</div>
-            <h3>{e.summary}</h3>
-            <p>Example request</p>
-            <pre><code>{exampleRequest(e)}</code></pre>
-            <p>Example response</p>
-            <pre><code>{exampleResponse(e)}</code></pre>
-            <p><a href={`/docs#ep-${e.method.toLowerCase()}-${e.path.replace(/\W+/g, "-")}`}>Documentation link</a></p>
-          </article>
-        ))}
+      <div class="card" style="padding: 0.4rem 1rem">
+        <table>
+          <thead><tr><th>Method</th><th>Path</th><th>What it does</th><th>Details</th></tr></thead>
+          <tbody>
+            {category.items.map((e) => (
+              <tr id={anchor(e)}>
+                <td><span class="method">{e.method}</span></td>
+                <td><code>{e.path}</code></td>
+                <td>{e.summary}</td>
+                <td><a href={`/docs#${anchor(e)}`}>Reference</a></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
   ))}

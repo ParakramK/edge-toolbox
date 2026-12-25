@@ -29,6 +29,10 @@ export const categories = [...new Set(catalog.map((e) => e.tag))].map((tag) => (
   items: catalog.filter((e) => e.tag === tag),
 }));
 
+export function anchor(e: Endpoint): string {
+  return `ep-${e.method.toLowerCase()}-${e.path.replace(/\W+/g, "-")}`;
+}
+
 export function exampleResponse(e: Endpoint): string {
   const response = (spec.paths[e.path] as Record<string, any>)[e.method.toLowerCase()].responses["200"];
   const example = response?.content?.["application/json"]?.example;

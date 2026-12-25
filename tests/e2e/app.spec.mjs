@@ -4,15 +4,17 @@ test("homepage renders hero, count and catalogue", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Small tools. Powerful APIs." })).toBeVisible();
   await expect(page.getByText("24 endpoints")).toBeVisible();
-  await expect(page.getByText("GET /api/v1/health")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Documentation link" }).first()).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "/api/v1/health" })).toContainText("GET");
+  await expect(page.getByRole("link", { name: "Reference" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Paste", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Shorten", exact: true })).toBeVisible();
 });
 
 test("navigation and documentation page", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Docs", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "API documentation" })).toBeVisible();
-  await expect(page.getByText("400 INVALID_PARAMETER")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Documentation" })).toBeVisible();
+  await expect(page.getByText("INVALID_PARAMETER").first()).toBeVisible();
   await expect(page.getByText("24 endpoints documented.")).toBeVisible();
 });
 
@@ -51,6 +53,30 @@ test("paste viewer renders Markdown with syntax highlighting and blocks raw HTML
   await expect(page.locator("#output code.language-rust")).toBeVisible();
   expect(await page.evaluate(() => window.__xss)).toBeUndefined();
   expect(await page.locator("#output script").count()).toBe(0);
+});
+
+test("shorten UI creates a working short link", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/shorten");
+  await page.locator("#url").fill("https://example.com/docs");
+  await page.getByRole("button", { name: "Shorten URL" }).click();
+  await expect(page.locator("#status")).toContainText("Created");
+  const link = await page.locator("#result").textContent();
+  expect(link).toMatch(/\/s\/[A-Za-z0-9_-]{16}$/);
+  await page.getByRole("button", { name: "Copy short link" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  const res = await page.request.get(link, { maxRedirects: 0 });
+  expect(res.status()).toBe(302);
+  expect(res.headers()["location"]).toBe("https://example.com/docs");
+});
+
+test("paste UI creates a paste and renders Markdown", async ({ page }) => {
+  await page.goto("/paste");
+  await page.locator("#content").fill("# From UI\n\n```js\nconst x = 1;\n```");
+  await page.getByRole("button", { name: "Create paste" }).click();
+  await expect(page.locator("#create-status")).toContainText("Created:");
+  await expect(page.getByRole("heading", { name: "From UI" })).toBeVisible();
+  await expect(page.locator("#output code.language-js")).toBeVisible();
 });
 
 test("theme switching and responsive layout", async ({ page }) => {
