@@ -112,8 +112,9 @@ import Base from "../layouts/Base.astro";
       const j = await res.json();
       if (!res.ok) throw new Error(j.error?.message ?? `HTTP ${res.status}`);
       const id = j.data.id;
+      const link = `${location.origin}/view-paste/${id}`;
       ($("id") as HTMLInputElement).value = id;
-      $("create-status").textContent = `Created: ${id}`;
+      $("create-status").innerHTML = `Created: <a href="${link}">${link}</a>`;
       $("load").click();
     } catch (err: any) {
       $("create-status").textContent = `Error: ${err.message}`;
@@ -143,7 +144,8 @@ import Base from "../layouts/Base.astro";
     setTimeout(() => ($("copy").textContent = "Copy raw"), 1200);
   });
   $("toggle").addEventListener("click", () => { renderMd = !renderMd; render(); });
-  const idFromUrl = new URLSearchParams(location.search).get("id");
+  const idFromPath = location.pathname.match(/\/view-paste\/([A-Za-z0-9_-]{16})\/?$/)?.[1];
+  const idFromUrl = new URLSearchParams(location.search).get("id") ?? idFromPath;
   if (idFromUrl) {
     ($("id") as HTMLInputElement).value = idFromUrl;
     $("load").click();

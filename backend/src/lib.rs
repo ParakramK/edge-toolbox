@@ -171,6 +171,24 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         "/api/v1/paste",
     ];
 
+    if let Some(id) = path.strip_prefix("/view-paste/") {
+        if method != Method::Get {
+            let e = ApiError::MethodNotAllowed;
+            return json_response(e.body(), e.status(), origin);
+        }
+        if id.len() != 16
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            let e = ApiError::NotFound;
+            return json_response(e.body(), e.status(), origin);
+        }
+        let assets = env.assets("ASSETS")?;
+        let res = assets.fetch("https://assets.local/paste/", None).await?;
+        return with_cors(res, origin);
+    }
+
     let kv = env.kv("STORAGE").ok();
 
     if let Some(id) = storage::short_path(&req) {

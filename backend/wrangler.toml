@@ -8,7 +8,7 @@ command = "[ \"$(worker-build --version 2>/dev/null)\" = \"0.9.0\" ] || cargo in
 [assets]
 directory = "../frontend/dist"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/view-paste/*"]
 
 [vars]
 ALLOWED_ORIGINS = ""

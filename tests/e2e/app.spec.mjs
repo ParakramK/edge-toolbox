@@ -55,6 +55,16 @@ test("paste viewer renders Markdown with syntax highlighting and blocks raw HTML
   expect(await page.locator("#output script").count()).toBe(0);
 });
 
+test("shareable /view-paste/:id renders the paste", async ({ page, request }) => {
+  const create = await request.post("http://localhost:18788/api/v1/paste", {
+    data: { content: "# Shared paste\n\n```python\nprint(1)\n```", expires_in: 120 },
+  });
+  const id = (await create.json()).data.id;
+  await page.goto(`/view-paste/${id}`);
+  await expect(page.getByRole("heading", { name: "Shared paste" })).toBeVisible();
+  await expect(page.locator("#output code.language-python")).toBeVisible();
+});
+
 test("shorten UI creates a working short link", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/shorten");
