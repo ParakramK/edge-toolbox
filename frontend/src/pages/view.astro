@@ -1,0 +1,34 @@
+---
+import "../styles/global.css";
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Paste</title>
+    <script is:inline>
+      const stored = localStorage.getItem("theme");
+      document.documentElement.dataset.theme =
+        stored ? stored === "dark" ? "dark" : "light" : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    </script>
+  </head>
+  <body>
+    <main class="paste-output" id="content" style="padding: 2rem 0"></main>
+  </body>
+</html>
+<script>
+  import { renderPaste } from "../lib/render";
+  const id = location.pathname.match(/\/view-paste\/([A-Za-z0-9_-]{16})\/?$/)?.[1];
+  const out = document.getElementById("content")!;
+  if (!id) {
+    out.textContent = "Invalid paste URL";
+  } else {
+    fetch(`/api/v1/paste/${id}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        renderPaste(out, await res.text(), true);
+      })
+      .catch((err) => { out.textContent = `Error: ${err.message}`; });
+  }
+</script>

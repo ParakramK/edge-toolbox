@@ -185,7 +185,7 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             return json_response(e.body(), e.status(), origin);
         }
         let assets = env.assets("ASSETS")?;
-        let res = assets.fetch("https://assets.local/paste/", None).await?;
+        let res = assets.fetch("https://assets.local/view/", None).await?;
         return with_cors(res, origin);
     }
 
