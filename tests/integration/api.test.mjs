@@ -70,6 +70,64 @@ describe("worker http", () => {
     const r = await fetch(`${base}/api/v1/whoami`, { method: "POST" });
     expect(r.status).toBe(405);
   });
+  it("uuid v4 and cache headers", async () => {
+    const r = await fetch(`${base}/api/v1/uuid`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const j = await r.json();
+    expect(j.data.uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+  it("random range + invalid input", async () => {
+    const j = await (await fetch(`${base}/api/v1/random?min=5&max=7`)).json();
+    expect([5, 6, 7]).toContain(j.data.number);
+    const bad = await fetch(`${base}/api/v1/random?min=bad`);
+    expect(bad.status).toBe(400);
+  });
+  it("password options + invalid length", async () => {
+    const j = await (await fetch(`${base}/api/v1/password?length=20&uppercase=true&numbers=true&symbols=false`)).json();
+    expect(j.data.password).toHaveLength(20);
+    expect(j.data.password).toMatch(/[A-Z]/);
+    expect(j.data.password).toMatch(/[0-9]/);
+    expect(j.data.password).not.toMatch(/[!@#$%^&*()_=+[\]{}?-]/);
+    expect((await fetch(`${base}/api/v1/password?length=2`)).status).toBe(400);
+  });
+  it("http-status valid/missing/invalid", async () => {
+    expect((await (await fetch(`${base}/api/v1/http-status?code=404`)).json()).data.reason).toBe("Not Found");
+    expect((await fetch(`${base}/api/v1/http-status`)).status).toBe(400);
+    expect((await fetch(`${base}/api/v1/http-status?code=999`)).status).toBe(400);
+  });
+  it("qr svg + missing text", async () => {
+    const r = await fetch(`${base}/api/v1/qr?text=hello`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toContain("image/svg+xml");
+    expect(await r.text()).toContain("<svg");
+    expect((await fetch(`${base}/api/v1/qr`)).status).toBe(400);
+  });
+  it("echo/json/base64/url codecs", async () => {
+    const e = await fetch(`${base}/api/v1/echo`, { method: "POST", body: "hi", headers: { "Content-Type": "text/plain" } });
+    expect((await e.json()).data.body).toBe("hi");
+    const j = await fetch(`${base}/api/v1/json`, { method: "POST", body: '{"a":1}' });
+    expect((await j.json()).data.a).toBe(1);
+    const badj = await fetch(`${base}/api/v1/json`, { method: "POST", body: "{bad" });
+    expect(badj.status).toBe(400);
+    const enc = await (await fetch(`${base}/api/v1/base64`, { method: "POST", body: "hello" })).json();
+    expect(enc.data.result).toBe("aGVsbG8=");
+    const dec = await (await fetch(`${base}/api/v1/base64?action=decode`, { method: "POST", body: "aGVsbG8=" })).json();
+    expect(dec.data.result).toBe("hello");
+    expect((await fetch(`${base}/api/v1/base64?action=decode`, { method: "POST", body: "!!!" })).status).toBe(400);
+    const ue = await (await fetch(`${base}/api/v1/url-encode`, { method: "POST", body: "a b&é" })).json();
+    const ud = await (await fetch(`${base}/api/v1/url-decode`, { method: "POST", body: ue.data.result })).json();
+    expect(ud.data.result).toBe("a b&é");
+  });
+  it("body limit returns 413", async () => {
+    const r = await fetch(`${base}/api/v1/echo`, { method: "POST", body: "x".repeat(65537) });
+    expect(r.status).toBe(413);
+    expect((await r.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+  it("405 on POST to GET-only M3 routes", async () => {
+    expect((await fetch(`${base}/api/v1/uuid`, { method: "POST" })).status).toBe(405);
+    expect((await fetch(`${base}/api/v1/echo`)).status).toBe(405);
+  });
   it("cors preflight only for allowlisted origin", async () => {
     const ok = await fetch(`${base}/api/v1/health`, { method: "OPTIONS", headers: { Origin: "http://localhost:4321" } });
     expect(ok.headers.get("access-control-allow-origin")).toBe("http://localhost:4321");

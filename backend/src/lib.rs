@@ -1,3 +1,4 @@
+mod developer;
 mod routes;
 
 use serde_json::{json, Map, Value};
@@ -11,6 +12,8 @@ pub enum ApiError {
     MethodNotAllowed,
     #[error("{0}")]
     InvalidParameter(String),
+    #[error("payload too large")]
+    PayloadTooLarge,
 }
 
 impl ApiError {
@@ -19,6 +22,7 @@ impl ApiError {
             ApiError::NotFound => 404,
             ApiError::MethodNotAllowed => 405,
             ApiError::InvalidParameter(_) => 400,
+            ApiError::PayloadTooLarge => 413,
         }
     }
     fn code(&self) -> &'static str {
@@ -26,6 +30,7 @@ impl ApiError {
             ApiError::NotFound => "NOT_FOUND",
             ApiError::MethodNotAllowed => "METHOD_NOT_ALLOWED",
             ApiError::InvalidParameter(_) => "INVALID_PARAMETER",
+            ApiError::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
         }
     }
     fn body(&self) -> Value {
@@ -143,9 +148,41 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         "/api/v1/time",
         "/api/v1/timestamp",
         "/api/v1/timezone",
+        "/api/v1/uuid",
+        "/api/v1/random",
+        "/api/v1/password",
+        "/api/v1/http-status",
+        "/api/v1/qr",
+    ];
+    const POST_ROUTES: &[&str] = &[
+        "/api/v1/echo",
+        "/api/v1/json",
+        "/api/v1/base64",
+        "/api/v1/url-encode",
+        "/api/v1/url-decode",
     ];
 
-    let result: Result<Value, ApiError> = match (path.as_str(), &method) {
+    if path == "/api/v1/qr" {
+        if method != Method::Get {
+            let e = ApiError::MethodNotAllowed;
+            return json_response(e.body(), e.status(), origin);
+        }
+        let svg = match q("text")
+            .ok_or_else(|| ApiError::InvalidParameter("missing text".into()))
+            .and_then(|t| developer::qr_svg(&t))
+        {
+            Ok(s) => s,
+            Err(e) => return json_response(e.body(), e.status(), origin),
+        };
+        let mut res = Response::from_bytes(svg.into_bytes())?;
+        res.headers_mut()
+            .set("Content-Type", "image/svg+xml; charset=utf-8")?;
+        res.headers_mut().set("Cache-Control", "no-store")?;
+        return with_cors(res, origin);
+    }
+
+    let result: Result<Value, ApiError> = async {
+        match (path.as_str(), &method) {
         ("/api/v1/health", Method::Get) => Ok(json!({"status": "ok"})),
         ("/api/v1/version", Method::Get) => Ok(json!({
             "name": "edge-toolbox",
@@ -176,14 +213,98 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 .unwrap_or_else(|| "UTC".into());
             routes::timezone_data(routes::now_millis(), &tz)
         }
-        (p, _) if GET_ROUTES.contains(&p) => Err(ApiError::MethodNotAllowed),
+        ("/api/v1/uuid", Method::Get) => Ok(json!({"uuid": developer::uuid_v4()})),
+        ("/api/v1/random", Method::Get) => {
+            let min = q("min")
+                .unwrap_or_else(|| "0".into())
+                .parse::<i64>()
+                .map_err(|_| ApiError::InvalidParameter("invalid min".into()))?;
+            let max = q("max")
+                .unwrap_or_else(|| "100".into())
+                .parse::<i64>()
+                .map_err(|_| ApiError::InvalidParameter("invalid max".into()))?;
+            developer::random_data(min, max)
+        }
+        ("/api/v1/password", Method::Get) => {
+            let len = q("length")
+                .unwrap_or_else(|| "16".into())
+                .parse::<usize>()
+                .map_err(|_| ApiError::InvalidParameter("invalid length".into()))?;
+            let flag = |k: &str, default: bool| match q(k).as_deref() {
+                Some("true" | "1") => Ok(true),
+                Some("false" | "0") => Ok(false),
+                Some(_) => Err(ApiError::InvalidParameter(format!("invalid {k}"))),
+                None => Ok(default),
+            };
+            let p = developer::generate_password(
+                len,
+                flag("uppercase", true)?,
+                flag("numbers", true)?,
+                flag("symbols", true)?,
+            )?;
+            Ok(json!({"password": p, "length": p.len()}))
+        }
+        ("/api/v1/http-status", Method::Get) => {
+            let code = q("code")
+                .ok_or_else(|| ApiError::InvalidParameter("missing code".into()))?
+                .parse::<u16>()
+                .map_err(|_| ApiError::InvalidParameter("invalid code".into()))?;
+            developer::http_status_data(code)
+        }
+        ("/api/v1/echo", Method::Post) => {
+            let mut req = req;
+            developer::echo_data(
+                &developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?,
+                req.headers(),
+            )
+        }
+        ("/api/v1/json", Method::Post) => {
+            let mut req = req;
+            let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
+            Ok(serde_json::from_str::<Value>(&body)
+                .map_err(|_| ApiError::InvalidParameter("malformed JSON".into()))?)
+        }
+        ("/api/v1/base64", Method::Post) => {
+            let mut req = req;
+            let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
+            let url_safe = q("url_safe").as_deref() == Some("true");
+            let action = q("action").unwrap_or_else(|| "encode".into());
+            let result = match action.as_str() {
+                "encode" => developer::base64_encode(&body, url_safe),
+                "decode" => developer::base64_decode(&body, url_safe)?,
+                _ => Err(ApiError::InvalidParameter("invalid action".into()))?,
+            };
+            Ok(json!({"result": result}))
+        }
+        ("/api/v1/url-encode", Method::Post) => {
+            let mut req = req;
+            Ok(
+                json!({"result": developer::url_encode(&developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?)}),
+            )
+        }
+        ("/api/v1/url-decode", Method::Post) => {
+            let mut req = req;
+            Ok(
+                json!({"result": developer::url_decode(&developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?)?}),
+            )
+        }
+        (p, _) if GET_ROUTES.contains(&p) || POST_ROUTES.contains(&p) => {
+            Err(ApiError::MethodNotAllowed)
+        }
         _ => Err(ApiError::NotFound),
-    };
-
-    match result {
-        Ok(data) => json_response(ok_body(data), 200, origin),
-        Err(e) => json_response(e.body(), e.status(), origin),
+        }
     }
+    .await;
+
+    let (body, status) = match result {
+        Ok(data) => (ok_body(data), 200),
+        Err(e) => (e.body(), e.status()),
+    };
+    let mut res = json_response(body, status, origin)?;
+    if !matches!(path.as_str(), "/api/v1/health" | "/api/v1/version") {
+        res.headers_mut().set("Cache-Control", "no-store")?;
+    }
+    Ok(res)
 }
 
 #[cfg(test)]
