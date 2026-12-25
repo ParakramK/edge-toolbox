@@ -40,10 +40,12 @@ jobs:
       - name: Audit dependencies and report high/critical findings
         env:
           GH_TOKEN: ${{ github.token }}
+          NO_COLOR: "1"
+          CARGO_TERM_COLOR: never
         run: |
           {
             echo "## cargo audit"
-            cargo audit --file backend/Cargo.lock --deny unmaintained 2>&1 || echo "CARGO_AUDIT_FOUND"
+            cargo audit --color never --file backend/Cargo.lock --deny unmaintained 2>&1 || echo "CARGO_AUDIT_FOUND"
             echo "## pnpm audit (high/critical)"
             pnpm audit --audit-level high 2>&1 || echo "PNPM_AUDIT_FOUND"
           } > audit.txt
