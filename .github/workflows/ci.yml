@@ -7,11 +7,13 @@ on:
       - "docs/**"
       - "**/*.md"
       - "LICENSE"
+      - ".github/workflows/audit.yml"
   pull_request:
     paths-ignore:
       - "docs/**"
       - "**/*.md"
       - "LICENSE"
+      - ".github/workflows/audit.yml"
 
 permissions:
   contents: read
