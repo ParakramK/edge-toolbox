@@ -74,6 +74,11 @@ test("DNS UI resolves a domain and renders answers", async ({ page }) => {
   await page.getByRole("button", { name: "Resolve" }).click();
   await expect(page.locator("#status")).toContainText("Status 0");
   await expect(page.getByRole("cell", { name: "93.184.216.34" })).toBeVisible();
+  await page.locator("#type").selectOption("MX");
+  await page.locator("#name").fill("example.com");
+  await page.getByRole("button", { name: "Resolve" }).click();
+  await expect(page.getByRole("cell", { name: "MX", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "15", exact: true })).toHaveCount(0);
   await page.locator("#name").fill("fail.example");
   await page.getByRole("button", { name: "Resolve" }).click();
   await expect(page.locator("#status")).toContainText("Error:");

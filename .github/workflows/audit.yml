@@ -15,9 +15,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+          key: ${{ runner.os }}-cargo-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
+          cache: pnpm
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: cargo install -q cargo-audit

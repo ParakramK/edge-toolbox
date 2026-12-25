@@ -17,12 +17,13 @@ http
       res.end('{"error":"rate limited"}');
       return;
     }
+    const typeCode = type === "MX" ? 15 : type === "A" ? 1 : type === "TXT" ? 16 : type;
     res.writeHead(200, { "Content-Type": "application/dns-json" });
     res.end(
       JSON.stringify({
         Status: 0,
-        Question: [{ name: `${name}.`, type }],
-        Answer: [{ name: `${name}.`, type, TTL: 60, data: "93.184.216.34" }],
+        Question: [{ name: `${name}.`, type: typeCode }],
+        Answer: [{ name: `${name}.`, type: typeCode, TTL: 60, data: type === "MX" ? "10 msec1.accessworld.net." : "93.184.216.34" }],
         Internal: "must not leak",
       }),
     );

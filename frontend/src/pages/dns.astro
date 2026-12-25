@@ -27,6 +27,8 @@ const types = ["A", "AAAA", "TXT", "MX", "NS", "CNAME"];
 <script>
   const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement;
   const typeSel = document.getElementById("type") as HTMLSelectElement;
+  const typeNames: Record<number, string> = { 1: "A", 2: "NS", 5: "CNAME", 15: "MX", 16: "TXT", 28: "AAAA", 33: "SRV", 65: "HTTPS" };
+  const typeLabel = (v: unknown) => typeNames[Number(v)] ?? String(v ?? "");
   let json = "";
 
   $("lookup").addEventListener("click", async () => {
@@ -54,7 +56,7 @@ const types = ["A", "AAAA", "TXT", "MX", "NS", "CNAME"];
           const row = document.createElement("tr");
           for (const key of ["name", "type", "TTL", "data"]) {
             const cell = document.createElement("td");
-            cell.textContent = String(a[key] ?? "");
+            cell.textContent = key === "type" ? typeLabel(a[key]) : String(a[key] ?? "");
             row.appendChild(cell);
           }
           tbody.appendChild(row);
