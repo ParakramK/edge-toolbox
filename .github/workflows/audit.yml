@@ -1,6 +1,14 @@
 name: Dependency audit
 
 on:
+  push:
+    paths:
+      - "backend/Cargo.toml"
+      - "backend/Cargo.lock"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/workflows/audit.yml"
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
