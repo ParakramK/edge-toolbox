@@ -1,12 +1,17 @@
 import { spawn } from "node:child_process";
 
+const port = process.env.API_PORT ?? "18787";
+const base = `http://localhost:${port}`;
 const wrangler = new URL("../node_modules/.bin/wrangler", import.meta.url).pathname;
-const proc = spawn(wrangler, ["dev", "--local", "--port", "8787"], {
+const proc = spawn(wrangler, ["dev", "--local", "--port", port], {
   cwd: new URL("../backend/", import.meta.url).pathname,
   detached: true,
   stdio: ["ignore", "pipe", "pipe"],
 });
 const killTree = () => { try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); } };
+process.on("SIGTERM", () => { killTree(); process.exit(0); });
+process.on("SIGINT", () => { killTree(); process.exit(0); });
+process.on("exit", killTree);
 let out = "";
 proc.stdout.on("data", (d) => (out += d));
 proc.stderr.on("data", (d) => (out += d));
@@ -16,7 +21,7 @@ let up = false;
 while (Date.now() < deadline) {
   if (proc.exitCode !== null) break;
   try {
-    const r = await fetch("http://localhost:8787/api/v1/health");
+    const r = await fetch(`${base}/api/v1/health`);
     if (r.ok) { up = true; break; }
   } catch {}
   await new Promise((r) => setTimeout(r, 2000));
@@ -31,6 +36,7 @@ console.log("Worker ready");
 const vitest = new URL("../node_modules/.bin/vitest", import.meta.url).pathname;
 const test = spawn(vitest, ["run", "--config", "vitest.config.mjs"], {
   cwd: new URL("../tests/", import.meta.url).pathname,
+  env: { ...process.env, API_BASE: base },
   stdio: "inherit",
 });
 const code = await new Promise((r) => test.on("close", r));

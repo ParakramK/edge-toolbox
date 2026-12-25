@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-const base = "http://localhost:8787";
+const base = process.env.API_BASE ?? "http://localhost:18787";
 
 describe("worker http", () => {
   it("health", async () => {

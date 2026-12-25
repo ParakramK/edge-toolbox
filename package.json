@@ -8,11 +8,12 @@
     "lint": "pnpm --filter edge-toolbox-frontend lint",
     "test:unit": "cargo test --manifest-path backend/Cargo.toml",
     "test:integration": "node scripts/test-integration.mjs",
-    "test:e2e": "node -e \"console.error('e2e: not implemented until M4'); process.exit(1)\"",
-    "test": "pnpm test:unit && pnpm test:integration"
+    "test:e2e": "playwright test --config tests/playwright.config.mjs",
+    "test": "pnpm test:unit && pnpm test:integration && pnpm test:e2e"
   },
   "devDependencies": {
     "wrangler": "4.177.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "@playwright/test": "1.66.1"
   }
 }

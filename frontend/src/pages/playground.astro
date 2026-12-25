@@ -1,0 +1,125 @@
+---
+import Base from "../layouts/Base.astro";
+import { endpoints } from "../lib/spec";
+const catalog = endpoints.map((e) => ({
+  label: `${e.method} ${e.path}`,
+  method: e.method,
+  path: e.path,
+  params: e.params,
+  hasBody: e.hasBody,
+}));
+---
+<Base title="Playground" description="Execute Edge Toolbox API requests from your browser.">
+  <h1>Interactive API Explorer</h1>
+  <p class="subtitle">Send live requests to the local Worker (or change the base URL to a deployed instance).</p>
+  <div class="card">
+    <div class="row">
+      <div>
+        <label for="base">Base URL</label>
+        <input id="base" value="http://localhost:8787" />
+      </div>
+      <div>
+        <label for="endpoint">Endpoint</label>
+        <select id="endpoint" aria-label="Endpoint">
+          {catalog.map((e) => <option value={e.path} data-method={e.method}>{e.label}</option>)}
+        </select>
+      </div>
+    </div>
+    <div class="row" style="margin-top: 1rem">
+      <div>
+        <label for="method">Method</label>
+        <select id="method"><option>GET</option><option>POST</option></select>
+      </div>
+      <div>
+        <label for="params">Query parameters (key=value per line)</label>
+        <textarea id="params" rows="2"></textarea>
+      </div>
+    </div>
+    <div class="row" style="margin-top: 1rem">
+      <div>
+        <label for="headers">Headers (Name: value per line)</label>
+        <textarea id="headers" rows="2"></textarea>
+      </div>
+      <div>
+        <label for="body">Request body</label>
+        <textarea id="body" rows="2"></textarea>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="send" class="primary" type="button">Send request</button>
+      <button id="copy-response" type="button">Copy response</button>
+      <button id="copy-curl" type="button">Copy cURL</button>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <h2 style="margin-top: 1rem; font-size: 1.05rem">Response headers</h2>
+    <pre id="response-headers"></pre>
+    <h2 style="margin-top: 1rem; font-size: 1.05rem">Response body</h2>
+    <pre id="response-body"></pre>
+  </div>
+  <script is:inline define:vars={{ catalog }}>
+    const $ = (id) => document.getElementById(id);
+    const endpointSel = $("endpoint");
+    const methodSel = $("method");
+
+    const syncMethod = () => {
+      const entry = catalog.find((e) => e.path === endpointSel.value);
+      methodSel.value = entry.method;
+      methodSel.disabled = true;
+      $("body").disabled = !entry.hasBody;
+    };
+    endpointSel.addEventListener("change", syncMethod);
+    syncMethod();
+
+    const buildUrl = () => {
+      const url = new URL($("base").value.trim() + endpointSel.value);
+      for (const line of $("params").value.split("\n")) {
+        const idx = line.indexOf("=");
+        if (idx > 0) url.searchParams.set(line.slice(0, idx).trim(), line.slice(idx + 1).trim());
+      }
+      return url;
+    };
+    const buildHeaders = () => {
+      const h = {};
+      for (const line of $("headers").value.split("\n")) {
+        const idx = line.indexOf(":");
+        if (idx > 0) h[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+      }
+      return h;
+    };
+    const buildCurl = () => {
+      const parts = [`curl -X ${methodSel.value} '${buildUrl()}'`];
+      for (const [k, v] of Object.entries(buildHeaders())) parts.push(`-H '${k}: ${v}'`);
+      if ($("body").value && !$("body").disabled) parts.push(`-d '${$("body").value.replace(/'/g, "'\\''")}'`);
+      return parts.join(" \\\n  ");
+    };
+    const copy = async (text, button) => {
+      await navigator.clipboard.writeText(text);
+      const prev = button.textContent;
+      button.textContent = "Copied";
+      setTimeout(() => (button.textContent = prev), 1200);
+    };
+
+    $("send").addEventListener("click", async () => {
+      $("status").textContent = "Sending...";
+      $("response-body").textContent = "";
+      $("response-headers").textContent = "";
+      try {
+        const res = await fetch(buildUrl(), {
+          method: methodSel.value,
+          headers: buildHeaders(),
+          body: $("body").disabled ? undefined : $("body").value,
+        });
+        $("status").textContent = `Status: ${res.status} ${res.statusText}`;
+        $("response-headers").textContent = [...res.headers.entries()]
+          .map(([k, v]) => `${k}: ${v}`).join("\n");
+        const text = await res.text();
+        try { $("response-body").textContent = JSON.stringify(JSON.parse(text), null, 2); }
+        catch { $("response-body").textContent = text; }
+      } catch (err) {
+        $("status").textContent = `Error: ${err.message}`;
+      }
+    });
+    $("copy-response").addEventListener("click", (e) => copy($("response-body").textContent, e.target));
+    $("copy-curl").addEventListener("click", (e) => copy(buildCurl(), e.target));
+  </script>
+</Base>

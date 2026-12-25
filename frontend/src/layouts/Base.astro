@@ -1,0 +1,46 @@
+---
+import "../styles/global.css";
+interface Props { title: string; description?: string; }
+const { title, description = "Lightweight developer utilities at the edge" } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <title>{title} - Edge Toolbox</title>
+    <script is:inline>
+      (() => {
+        const stored = localStorage.getItem("theme");
+        const dark = stored ? stored === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/">Edge Toolbox</a>
+      <nav aria-label="Main navigation">
+        <a href="/">Catalogue</a>
+        <a href="/playground">Playground</a>
+        <a href="/docs">Docs</a>
+        <button id="theme-toggle" type="button" aria-label="Toggle dark and light theme">Theme</button>
+      </nav>
+    </header>
+    <main>
+      <slot />
+    </main>
+    <footer>
+      Open source. Built with Rust on Cloudflare Workers.
+      <a href="/docs">Self-hosting</a>
+    </footer>
+    <script is:inline>
+      document.getElementById("theme-toggle").addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+        document.documentElement.dataset.theme = next;
+        localStorage.setItem("theme", next);
+      });
+    </script>
+  </body>
+</html>

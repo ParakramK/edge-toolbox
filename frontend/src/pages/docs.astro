@@ -1,0 +1,59 @@
+---
+import Base from "../layouts/Base.astro";
+import { categories, endpoints, exampleRequest, exampleResponse } from "../lib/spec";
+---
+<Base title="Documentation" description="Getting started, error codes and endpoint reference for Edge Toolbox.">
+  <h1>API documentation</h1>
+  <p class="subtitle">Generated from <a href="/openapi.json">OpenAPI 3.1</a> as the single source of truth.</p>
+
+  <h2>Getting started</h2>
+  <p>All API routes live under <code>/api/v1</code> and return JSON with a consistent envelope.
+    Local development serves the Worker at <code>http://localhost:8787</code>.</p>
+  <pre><code>{`curl http://localhost:8787/api/v1/health
+# { "success": true, "data": { "status": "ok" } }`}</code></pre>
+  <pre><code>{`const res = await fetch("http://localhost:8787/api/v1/uuid");
+const { success, data } = await res.json();`}</code></pre>
+
+  <h2>Authentication, error codes and rate limits</h2>
+  <p>No authentication is required for the implemented public utility endpoints.
+    Errors use <code>{"{ success: false, error: { code, message } }"}</code>:</p>
+  <ul>
+    <li><code>400 INVALID_PARAMETER</code> - invalid query parameter or malformed body</li>
+    <li><code>404 NOT_FOUND</code> - unknown route</li>
+    <li><code>405 METHOD_NOT_ALLOWED</code> - unsupported HTTP method</li>
+    <li><code>413 PAYLOAD_TOO_LARGE</code> - body exceeds 64 KiB</li>
+  </ul>
+  <p>Rate limiting is planned for abuse-prone and storage endpoints; no per-IP quota is enforced yet.</p>
+
+  <h2>Self-hosting</h2>
+  <pre><code>{`pnpm install
+pnpm build
+pnpm test:integration
+cd backend && pnpm exec wrangler deploy`}</code></pre>
+  <p>Requires Rust with the <code>wasm32-unknown-unknown</code> target, OpenSSL dev headers,
+    Node 22+, pnpm and a Cloudflare account. Configure <code>ALLOWED_ORIGINS</code> in
+    <code>backend/wrangler.toml</code>. External provider secrets (milestone 5+) are set with
+    <code>wrangler secret put</code>.</p>
+
+  <h2>Endpoint reference</h2>
+  {categories.map((category) => (
+    <section>
+      <h3>{category.tag}</h3>
+      <div class="grid">
+        {category.items.map((e) => (
+          <article class="card" id={`ep-${e.method.toLowerCase()}-${e.path.replace(/\W+/g, "-")}`}>
+            <div class="method">{e.method} {e.path}</div>
+            <h3>{e.summary}</h3>
+            {e.params.length > 0 && (
+              <p>Parameters: {e.params.map((p) => <code>{p.name}{p.required ? " (required)" : ""}</code>).join(", ")}</p>
+            )}
+            {e.hasBody && <p>Request body required (max 64 KiB).</p>}
+            <pre><code>{exampleRequest(e)}</code></pre>
+            <pre><code>{exampleResponse(e)}</code></pre>
+          </article>
+        ))}
+      </div>
+    </section>
+  ))}
+  <p>{endpoints.length} endpoints documented.</p>
+</Base>

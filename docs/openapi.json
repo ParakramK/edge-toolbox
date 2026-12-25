@@ -1,0 +1,542 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Edge Toolbox API",
+    "version": "0.1.0",
+    "description": "Lightweight developer utilities running on Cloudflare Workers."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8787",
+      "description": "Local Wrangler runtime"
+    }
+  ],
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "summary": "Health check",
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "Service healthy",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "status": "ok"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/version": {
+      "get": {
+        "summary": "Application version",
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "Version info",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "name": "edge-toolbox",
+                    "version": "0.1.0"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/whoami": {
+      "get": {
+        "summary": "Request and approximate IP metadata",
+        "tags": [
+          "Request intelligence"
+        ],
+        "description": "Geolocation fields are only present when the edge provides them, and coordinates are approximate.",
+        "responses": {
+          "200": {
+            "description": "Request metadata"
+          }
+        }
+      }
+    },
+    "/api/v1/ip": {
+      "get": {
+        "summary": "Public IP address",
+        "tags": [
+          "Request intelligence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Client IP"
+          }
+        }
+      }
+    },
+    "/api/v1/geo": {
+      "get": {
+        "summary": "Approximate IP geolocation",
+        "tags": [
+          "Request intelligence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Available geo fields (omitted when unavailable)"
+          }
+        }
+      }
+    },
+    "/api/v1/headers": {
+      "get": {
+        "summary": "Request headers with sensitive redaction",
+        "tags": [
+          "Request intelligence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Headers, sensitive values replaced with \"[redacted]\""
+          }
+        }
+      }
+    },
+    "/api/v1/user-agent": {
+      "get": {
+        "summary": "Best-effort User-Agent parsing",
+        "tags": [
+          "Request intelligence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw UA plus heuristic browser, OS and device"
+          }
+        }
+      }
+    },
+    "/api/v1/time": {
+      "get": {
+        "summary": "Current ISO 8601 time",
+        "tags": [
+          "Date and time"
+        ],
+        "parameters": [
+          {
+            "name": "tz",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "IANA timezone",
+            "default": "UTC"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current time",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "iso8601": "2026-01-01T00:00:00.000Z",
+                    "unix_seconds": 1767225600,
+                    "unix_millis": 1767225600000,
+                    "timezone": "UTC"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid timezone"
+          }
+        }
+      }
+    },
+    "/api/v1/timestamp": {
+      "get": {
+        "summary": "Current Unix timestamp",
+        "tags": [
+          "Date and time"
+        ],
+        "parameters": [
+          {
+            "name": "tz",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "IANA timezone",
+            "default": "UTC"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "unix_seconds and unix_millis"
+          }
+        }
+      }
+    },
+    "/api/v1/timezone": {
+      "get": {
+        "summary": "IANA timezone info and offset",
+        "tags": [
+          "Date and time"
+        ],
+        "parameters": [
+          {
+            "name": "tz",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "IANA timezone",
+            "default": "UTC"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Timezone offset and DST state"
+          },
+          "400": {
+            "description": "Invalid timezone"
+          }
+        }
+      }
+    },
+    "/api/v1/uuid": {
+      "get": {
+        "summary": "Generate a UUID v4",
+        "tags": [
+          "Generators"
+        ],
+        "responses": {
+          "200": {
+            "description": "Cryptographically random UUID"
+          }
+        }
+      }
+    },
+    "/api/v1/random": {
+      "get": {
+        "summary": "Cryptographically secure random number and hex bytes",
+        "tags": [
+          "Generators"
+        ],
+        "parameters": [
+          {
+            "name": "min",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Inclusive minimum",
+            "default 0": null
+          },
+          {
+            "name": "max",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Inclusive maximum",
+            "default 100": null
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Random number in range"
+          },
+          "400": {
+            "description": "Invalid range"
+          }
+        }
+      }
+    },
+    "/api/v1/password": {
+      "get": {
+        "summary": "Generate a secure password",
+        "tags": [
+          "Generators"
+        ],
+        "parameters": [
+          {
+            "name": "length",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 128
+            },
+            "description": "Password length",
+            "default 16": null
+          },
+          {
+            "name": "uppercase",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Include uppercase letters",
+            "default true": null
+          },
+          {
+            "name": "numbers",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Include digits",
+            "default true": null
+          },
+          {
+            "name": "symbols",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Include symbols",
+            "default true": null
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Generated password"
+          },
+          "400": {
+            "description": "Invalid options"
+          }
+        }
+      }
+    },
+    "/api/v1/qr": {
+      "get": {
+        "summary": "Generate a QR code as SVG",
+        "tags": [
+          "Generators"
+        ],
+        "parameters": [
+          {
+            "name": "text",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "description": "Content to encode"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SVG image",
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or too long text"
+          }
+        }
+      }
+    },
+    "/api/v1/echo": {
+      "post": {
+        "summary": "Echo a request body",
+        "tags": [
+          "Developer utilities"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Echoed body and content type"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          }
+        }
+      }
+    },
+    "/api/v1/json": {
+      "post": {
+        "summary": "Validate and return JSON",
+        "tags": [
+          "Developer utilities"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Parsed JSON"
+          },
+          "400": {
+            "description": "Malformed JSON"
+          }
+        }
+      }
+    },
+    "/api/v1/base64": {
+      "post": {
+        "summary": "Base64 encode or decode UTF-8 text",
+        "tags": [
+          "Developer utilities"
+        ],
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "encode",
+                "decode"
+              ]
+            },
+            "description": "Operation",
+            "default encode": null
+          },
+          {
+            "name": "url_safe",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "URL-safe unpadded alphabet",
+            "default false": null
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result string"
+          },
+          "400": {
+            "description": "Invalid base64 or action"
+          }
+        }
+      }
+    },
+    "/api/v1/url-encode": {
+      "post": {
+        "summary": "Percent-encode a string",
+        "tags": [
+          "Developer utilities"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Encoded string"
+          }
+        }
+      }
+    },
+    "/api/v1/url-decode": {
+      "post": {
+        "summary": "Decode a percent-encoded string",
+        "tags": [
+          "Developer utilities"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded string"
+          },
+          "400": {
+            "description": "Invalid UTF-8 encoding"
+          }
+        }
+      }
+    },
+    "/api/v1/http-status": {
+      "get": {
+        "summary": "Look up an HTTP status reason phrase",
+        "tags": [
+          "Developer utilities"
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "HTTP status code"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status code and reason"
+          },
+          "400": {
+            "description": "Unknown status code"
+          }
+        }
+      }
+    }
+  }
+}

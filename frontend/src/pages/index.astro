@@ -1,4 +1,38 @@
 ---
+import Base from "../layouts/Base.astro";
+import { categories, endpoints, exampleRequest, exampleResponse } from "../lib/spec";
 ---
-<html lang="en"><head><meta charset="utf-8"><title>Edge Toolbox</title></head>
-<body><h1>Small tools. Powerful APIs.</h1><p>A collection of lightweight developer utilities, running at the edge.</p></body></html>
+<Base title="Home" description="Small tools. Powerful APIs. Lightweight developer utilities running at the edge.">
+  <section style="padding-top: 3rem">
+    <h1>Small tools. Powerful APIs.</h1>
+    <p class="subtitle">A collection of lightweight developer utilities, running at the edge.</p>
+    <div class="badges" aria-label="Project facts">
+      <span class="badge">{endpoints.length} endpoints</span>
+      <span class="badge">Open source</span>
+      <span class="badge">Cloudflare Workers + Rust/WASM</span>
+    </div>
+    <h2 style="margin-top: 0">Quick start</h2>
+    <pre><code>{exampleRequest(endpoints.find((e) => e.path === "/api/v1/health")!)}</code></pre>
+    <p><a href="/playground">Open the interactive API explorer</a> or <a href="/docs">read the docs</a>.</p>
+  </section>
+
+  <h2 id="catalogue">API catalogue</h2>
+  {categories.map((category) => (
+    <section aria-labelledby={`cat-${category.tag.replace(/\W+/g, "-").toLowerCase()}`}>
+      <h3 id={`cat-${category.tag.replace(/\W+/g, "-").toLowerCase()}`}>{category.tag}</h3>
+      <div class="grid">
+        {category.items.map((e) => (
+          <article class="card" id={`ep-${e.method.toLowerCase()}-${e.path.replace(/\W+/g, "-")}`}>
+            <div class="method">{e.method} {e.path}</div>
+            <h3>{e.summary}</h3>
+            <p>Example request</p>
+            <pre><code>{exampleRequest(e)}</code></pre>
+            <p>Example response</p>
+            <pre><code>{exampleResponse(e)}</code></pre>
+            <p><a href={`/docs#ep-${e.method.toLowerCase()}-${e.path.replace(/\W+/g, "-")}`}>Documentation link</a></p>
+          </article>
+        ))}
+      </div>
+    </section>
+  ))}
+</Base>
