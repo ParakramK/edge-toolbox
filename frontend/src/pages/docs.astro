@@ -48,7 +48,7 @@ const { success, data, error } = await res.json();`}</code></pre>
     <li><a href="/shorten">URL shortener</a> - create short links with expiration.</li>
     <li><a href="/dns">DNS lookup</a> - resolve A, AAAA, TXT, MX, NS and CNAME records via DoH.</li>
     <li><a href="/image-compress">Image compressor</a> - compress JPG, PNG and WebP images in your browser, with ZIP download. Files are never uploaded.</li>
-    <li><a href="/pdf-compress">PDF compressor</a> - lossless structural PDF optimization in your browser with Low, Recommended and Maximum levels, preview and download. No rasterizing or uploads.</li>
+    <li><a href="/pdf-compress">PDF compressor</a> - lossless qpdf optimization by default, plus opt-in strong Ghostscript compression (downsamples embedded images at Low, Recommended and Maximum levels) with preview and download. No uploads; AGPL-3.0 licensed.</li>
   </ul>
 
   <h2 id="self-hosting">Self-hosting and deployment</h2>

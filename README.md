@@ -8,7 +8,8 @@ Built in public: CI and deploys run visibly on GitHub Actions
 
 ## Status
 
-Implemented: request/IP intelligence and time utilities (M2).
+Implemented: request/IP intelligence, time, developer, DNS, storage (KV shortener
+and pastes), plus browser-side image and PDF compressors.
 Roadmap: `docs/ROADMAP.md`.
 
 ## Local development
@@ -26,12 +27,18 @@ pnpm test:integration   # builds the Worker, starts wrangler dev, real HTTP test
 ## Deployment
 
 Deploys happen through GitHub Actions (`.github/workflows/deploy.yml`)
-on push to `main`. Required repository secrets: `CLOUDFLARE_API_TOKEN`,
-`CLOUDFLARE_ACCOUNT_ID`. Set `ALLOWED_ORIGINS` in `backend/wrangler.toml`
-to the production origin before the first deploy.
+after CI passes. Required repository secrets: `CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_ACCOUNT_ID`, `KV_NAMESPACE_ID`; `ALLOWED_ORIGINS` is optional
+(only for cross-origin browser calls).
 
 ## Docs
 
 - `docs/ARCHITECTURE.md` - design and verified platform facts
 - `docs/SECURITY.md` - security commitments
 - `docs/TECHNICAL-DECISIONS.md`
+
+## License
+
+AGPL-3.0-only (`LICENSE`). Includes Ghostscript/Artifex `ghostpdl-wasm`
+(AGPL-3.0, loaded on demand for strong PDF compression) and qpdf via
+`qpdf-run` (Apache-2.0).

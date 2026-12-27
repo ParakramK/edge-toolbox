@@ -8,6 +8,7 @@
     "lint": "astro check"
   },
   "dependencies": {
+    "@okathira/ghostpdl-wasm": "1.1.0",
     "astro": "7.5.3",
     "fflate": "0.8.4",
     "highlight.js": "11.13.0",

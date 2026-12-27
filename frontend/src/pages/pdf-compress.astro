@@ -19,7 +19,9 @@ import Base from "../layouts/Base.astro";
     </div>
     <div class="actions">
       <button id="compress" class="primary" type="button">Compress PDF</button>
+      <button id="strong" type="button">Strong compression</button>
     </div>
+    <p style="font-size:0.85rem;color:var(--muted)">Compress PDF uses lossless structural optimization. Strong compression downsamples embedded images via Ghostscript WASM (~15 MB one-time download) and may reduce image quality.</p>
     <div id="status" role="status" aria-live="polite"></div>
     <div id="result"></div>
     <iframe id="preview" title="Compressed PDF preview" style="display:none; width:100%; height:480px; border:1px solid var(--border); border-radius:8px"></iframe>
@@ -81,61 +83,90 @@ import Base from "../layouts/Base.astro";
 
   const format = (n: number) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(2)} MB`;
 
-  $("compress").addEventListener("click", async () => {
+  const runStrong = (bytes: Uint8Array, level: string): Promise<Uint8Array> =>
+    new Promise((resolve, reject) => {
+      const worker = new Worker(new URL("../workers/gs-pdf.worker.ts", import.meta.url), { type: "module" });
+      const timer = setTimeout(() => { worker.terminate(); reject(new Error("strong compression timed out")); }, 60000);
+      worker.onmessage = (e: MessageEvent<{ ok: boolean; bytes?: Uint8Array; error?: string }>) => {
+        clearTimeout(timer);
+        worker.terminate();
+        if (e.data.ok && e.data.bytes) resolve(e.data.bytes);
+        else reject(new Error(e.data.error || "strong compression failed"));
+      };
+      worker.onerror = () => { clearTimeout(timer); worker.terminate(); reject(new Error("strong compression failed")); };
+      worker.postMessage({ bytes, level });
+    });
+
+  const showResult = (file: File, input: Uint8Array, output: Uint8Array, engine: string) => {
+    const blob = new Blob([new Uint8Array(output).buffer], { type: "application/pdf" });
+    previewUrl = URL.createObjectURL(blob);
+    const saved = input.length - output.length;
+    const pct = Math.round(saved / input.length * 100);
+    $("status").textContent = `${engine}: ${saved >= 0 ? "saved" : "added"} ${Math.abs(saved)} bytes (${pct}%)`;
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `<table><tbody><tr><td>Original</td><td>${format(input.length)}</td></tr><tr><td>Compressed</td><td>${format(output.length)}</td></tr><tr><td>Change</td><td>${pct}%</td></tr></tbody></table>`;
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const a = document.createElement("a");
+    a.id = "download";
+    a.className = "button primary";
+    a.href = previewUrl;
+    a.download = file.name;
+    a.textContent = "Download PDF";
+    actions.appendChild(a);
+    wrap.appendChild(actions);
+    if (output.length >= input.length) {
+      const note = document.createElement("p");
+      note.textContent = "This PDF did not shrink; the original is smaller or equal.";
+      wrap.appendChild(note);
+      wrap.appendChild(originalLink(file));
+    }
+    $("result").replaceChildren(wrap);
+    preview.src = previewUrl;
+    preview.style.display = "block";
+  };
+
+  const handle = async (strong: boolean) => {
     const file = filesInput.files?.[0];
     if (!file) { $("status").textContent = "Choose a PDF file"; return; }
-    $("status").textContent = "Compressing...";
+    $("status").textContent = strong ? "Loading strong compressor..." : "Compressing...";
     $("result").textContent = "";
     preview.style.display = "none";
     clearUrls();
     try {
       const input = new Uint8Array(await file.arrayBuffer());
       const head = String.fromCharCode(...input.slice(0, Math.min(1024, input.length)));
-      if (!head.includes("%PDF-")) {
-        throw new Error("not a valid PDF");
+      if (!head.includes("%PDF-")) throw new Error("not a valid PDF");
+      if (new TextDecoder("latin1").decode(input).includes("/Encrypt")) {
+        throw new Error("encrypted PDFs are not supported; remove the password first");
       }
-      const qpdf = await createQpdfRunner({
-        workerUrl: new URL("qpdf-run/worker", import.meta.url).href,
-        qpdfJsUrl: new URL("qpdf-run/qpdf.js", import.meta.url).href,
-        wasmUrl: new URL("qpdf-run/qpdf.wasm", import.meta.url).href,
-      });
       let output: Uint8Array;
-      try {
-        output = await qpdf.runOne({ input, inputName: "input.pdf", outputName: "output.pdf", args: argsFor(levelSel.value) });
-      } finally {
-        await qpdf.destroy();
+      if (strong) {
+        output = await runStrong(input, levelSel.value);
+      } else {
+        const qpdf = await createQpdfRunner({
+          workerUrl: new URL("qpdf-run/worker", import.meta.url).href,
+          qpdfJsUrl: new URL("qpdf-run/qpdf.js", import.meta.url).href,
+          wasmUrl: new URL("qpdf-run/qpdf.wasm", import.meta.url).href,
+        });
+        try {
+          output = await qpdf.runOne({ input, inputName: "input.pdf", outputName: "output.pdf", args: argsFor(levelSel.value) });
+        } finally {
+          await qpdf.destroy();
+        }
       }
-      const blob = new Blob([new Uint8Array(output).buffer], { type: "application/pdf" });
-      previewUrl = URL.createObjectURL(blob);
-      const saved = input.length - output.length;
-      const pct = Math.round(saved / input.length * 100);
-      $("status").textContent = `${saved >= 0 ? "saved" : "added"} ${Math.abs(saved)} bytes (${pct}%)`;
-      const wrap = document.createElement("div");
-      wrap.innerHTML = `<table><tbody><tr><td>Original</td><td>${format(input.length)}</td></tr><tr><td>Compressed</td><td>${format(output.length)}</td></tr><tr><td>Change</td><td>${pct}%</td></tr></tbody></table>`;
-      const actions = document.createElement("div");
-      actions.className = "actions";
-      const a = document.createElement("a");
-      a.id = "download";
-      a.className = "button primary";
-      a.href = previewUrl;
-      a.download = file.name;
-      a.textContent = "Download PDF";
-      actions.appendChild(a);
-      wrap.appendChild(actions);
-      if (output.length >= input.length) {
-        const note = document.createElement("p");
-        note.textContent = "This PDF did not shrink with lossless optimization; the original is smaller.";
-        wrap.appendChild(note);
-        wrap.appendChild(originalLink(file));
+      if (output.length === 0 || String.fromCharCode(...output.slice(0, 5)) !== "%PDF-") {
+        throw new Error("the compressor did not produce a valid PDF; the file may be encrypted or corrupted");
       }
-      $("result").replaceChildren(wrap);
-      preview.src = previewUrl;
-      preview.style.display = "block";
+      showResult(file, input, output, strong ? "Strong compression" : "Lossless optimization");
     } catch (err: any) {
       $("status").textContent = `Error: ${friendlyError(err)}`;
       $("result").replaceChildren(originalLink(file));
     }
-  });
+  };
+
+  $("compress").addEventListener("click", () => handle(false));
+  $("strong").addEventListener("click", () => handle(true));
 </script>
 <style is:global>
   .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 1.5rem; text-align: center; cursor: pointer; }
