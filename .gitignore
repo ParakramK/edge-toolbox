@@ -7,3 +7,5 @@ build/
 test-results/
 playwright-report/
 .superpowers/
+*.pdf
+!tests/fixtures/*.pdf

@@ -1,0 +1,143 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="PDF compressor" description="Compress PDFs in your browser without uploading them. Lossless structural optimization.">
+  <h1>PDF compressor</h1>
+  <p class="subtitle">Optimize PDF structure in your browser. Files are never uploaded, and pages, fonts and vectors are preserved.</p>
+  <div class="card">
+    <div id="drop" class="dropzone" tabindex="0" role="button" aria-label="Drop a PDF here or browse files">
+      <p>Drop your PDF here or browse files</p>
+      <input id="files" type="file" accept="application/pdf" />
+    </div>
+    <div style="margin-top: 1rem">
+      <label for="level">Compression level</label>
+      <select id="level">
+        <option value="low">Low compression - Better quality</option>
+        <option value="recommended" selected>Recommended - Balanced</option>
+        <option value="maximum">Maximum compression - Smaller file</option>
+      </select>
+    </div>
+    <div class="actions">
+      <button id="compress" class="primary" type="button">Compress PDF</button>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="result"></div>
+    <iframe id="preview" title="Compressed PDF preview" style="display:none; width:100%; height:480px; border:1px solid var(--border); border-radius:8px"></iframe>
+  </div>
+</Base>
+<script>
+  import { createQpdfRunner } from "qpdf-run";
+
+  const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement | HTMLDivElement | HTMLSelectElement | HTMLIFrameElement;
+  const filesInput = $("files") as HTMLInputElement;
+  const drop = $("drop");
+  const levelSel = $("level") as HTMLSelectElement;
+  const preview = $("preview") as HTMLIFrameElement;
+  let previewUrl = "";
+  let originalUrl = "";
+
+  const clearUrls = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    if (originalUrl) URL.revokeObjectURL(originalUrl);
+    previewUrl = "";
+    originalUrl = "";
+  };
+
+  const friendlyError = (err: any) => {
+    const msg = String(err?.message ?? "qpdf failed");
+    if (/^\d+$/.test(msg) || /exception|pointer/i.test(msg)) {
+      return "PDF could not be processed. It may be encrypted, password-protected, or corrupted.";
+    }
+    return msg;
+  };
+
+  const originalLink = (file: File) => {
+    originalUrl = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.id = "original-download";
+    a.className = "button";
+    a.href = originalUrl;
+    a.download = file.name;
+    a.textContent = "Download original PDF";
+    return a;
+  };
+
+  drop.addEventListener("click", () => filesInput.click());
+  drop.addEventListener("keydown", (e: Event) => {
+    const key = (e as KeyboardEvent).key;
+    if (key === "Enter" || key === " ") filesInput.click();
+  });
+  drop.addEventListener("dragover", (e) => e.preventDefault());
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    filesInput.files = (e as DragEvent).dataTransfer?.files ?? null;
+  });
+
+  const argsFor = (level: string) => {
+    if (level === "low") return ["--stream-data=compress", "--object-streams=preserve", "--", "input.pdf", "output.pdf"];
+    if (level === "maximum") return ["--stream-data=compress", "--object-streams=generate", "--recompress-flate", "--compression-level=9", "--normalize-content=y", "--", "input.pdf", "output.pdf"];
+    return ["--stream-data=compress", "--object-streams=generate", "--recompress-flate", "--compression-level=6", "--", "input.pdf", "output.pdf"];
+  };
+
+  const format = (n: number) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(2)} MB`;
+
+  $("compress").addEventListener("click", async () => {
+    const file = filesInput.files?.[0];
+    if (!file) { $("status").textContent = "Choose a PDF file"; return; }
+    $("status").textContent = "Compressing...";
+    $("result").textContent = "";
+    preview.style.display = "none";
+    clearUrls();
+    try {
+      const input = new Uint8Array(await file.arrayBuffer());
+      const head = String.fromCharCode(...input.slice(0, Math.min(1024, input.length)));
+      if (!head.includes("%PDF-")) {
+        throw new Error("not a valid PDF");
+      }
+      const qpdf = await createQpdfRunner({
+        workerUrl: new URL("qpdf-run/worker", import.meta.url).href,
+        qpdfJsUrl: new URL("qpdf-run/qpdf.js", import.meta.url).href,
+        wasmUrl: new URL("qpdf-run/qpdf.wasm", import.meta.url).href,
+      });
+      let output: Uint8Array;
+      try {
+        output = await qpdf.runOne({ input, inputName: "input.pdf", outputName: "output.pdf", args: argsFor(levelSel.value) });
+      } finally {
+        await qpdf.destroy();
+      }
+      const blob = new Blob([new Uint8Array(output).buffer], { type: "application/pdf" });
+      previewUrl = URL.createObjectURL(blob);
+      const saved = input.length - output.length;
+      const pct = Math.round(saved / input.length * 100);
+      $("status").textContent = `${saved >= 0 ? "saved" : "added"} ${Math.abs(saved)} bytes (${pct}%)`;
+      const wrap = document.createElement("div");
+      wrap.innerHTML = `<table><tbody><tr><td>Original</td><td>${format(input.length)}</td></tr><tr><td>Compressed</td><td>${format(output.length)}</td></tr><tr><td>Change</td><td>${pct}%</td></tr></tbody></table>`;
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      const a = document.createElement("a");
+      a.id = "download";
+      a.className = "button primary";
+      a.href = previewUrl;
+      a.download = file.name;
+      a.textContent = "Download PDF";
+      actions.appendChild(a);
+      wrap.appendChild(actions);
+      if (output.length >= input.length) {
+        const note = document.createElement("p");
+        note.textContent = "This PDF did not shrink with lossless optimization; the original is smaller.";
+        wrap.appendChild(note);
+        wrap.appendChild(originalLink(file));
+      }
+      $("result").replaceChildren(wrap);
+      preview.src = previewUrl;
+      preview.style.display = "block";
+    } catch (err: any) {
+      $("status").textContent = `Error: ${friendlyError(err)}`;
+      $("result").replaceChildren(originalLink(file));
+    }
+  });
+</script>
+<style is:global>
+  .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 1.5rem; text-align: center; cursor: pointer; }
+  .dropzone:hover { border-color: var(--accent); }
+</style>

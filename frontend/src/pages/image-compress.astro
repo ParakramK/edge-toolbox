@@ -1,0 +1,186 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="Image compressor" description="Compress JPG, PNG and WebP images in your browser. Files never leave your device.">
+  <h1>Image compressor</h1>
+  <p class="subtitle">Compress multiple images at once. Everything runs in your browser, with no uploads.</p>
+  <div class="card">
+    <div id="drop" class="dropzone" tabindex="0" role="button" aria-label="Drop images here or browse files">
+      <p>Drop images here or browse files</p>
+      <input id="files" type="file" accept="image/jpeg,image/png,image/webp" multiple />
+    </div>
+    <div class="row" style="margin-top: 1rem">
+      <div>
+        <label for="quality">Quality: <span id="quality-value">0.8</span></label>
+        <input id="quality" type="range" min="0.1" max="1" step="0.05" value="0.8" />
+      </div>
+      <div>
+        <label for="width">Resize width (optional)</label>
+        <input id="width" type="number" min="1" placeholder="auto" />
+      </div>
+      <div>
+        <label for="height">Resize height (optional)</label>
+        <input id="height" type="number" min="1" placeholder="auto" />
+      </div>
+    </div>
+    <div class="actions">
+      <button id="compress" class="primary" type="button">Compress images</button>
+      <button id="zip" type="button">Download ZIP</button>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="results"></div>
+  </div>
+</Base>
+<script>
+  import { zipSync } from "fflate";
+
+  const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement | HTMLDivElement;
+  const drop = $("drop");
+  const filesInput = $("files") as HTMLInputElement;
+  const qualityInput = $("quality") as HTMLInputElement;
+  const widthInput = $("width") as HTMLInputElement;
+  const heightInput = $("height") as HTMLInputElement;
+  let results: { name: string; original: number; compressed: number; bytes: Uint8Array; url: string; originalUrl: string; type: string }[] = [];
+
+  const revoke = () => {
+    for (const r of results) { URL.revokeObjectURL(r.url); URL.revokeObjectURL(r.originalUrl); }
+    results = [];
+  };
+  qualityInput.addEventListener("input", () => { $("quality-value").textContent = qualityInput.value; });
+  drop.addEventListener("click", () => filesInput.click());
+  drop.addEventListener("keydown", (e: Event) => {
+    const key = (e as KeyboardEvent).key;
+    if (key === "Enter" || key === " ") filesInput.click();
+  });
+  drop.addEventListener("dragover", (e) => e.preventDefault());
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    filesInput.files = (e as DragEvent).dataTransfer?.files ?? null;
+  });
+
+  const targetSize = (w: number, h: number) => {
+    const rw = Number(widthInput.value);
+    const rh = Number(heightInput.value);
+    if (!rw && !rh) return [w, h];
+    if (rw && !rh) return [rw, Math.max(1, Math.round(h * rw / w))];
+    if (!rw && rh) return [Math.max(1, Math.round(w * rh / h)), rh];
+    const scale = Math.min(rw / w, rh / h);
+    return [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+  };
+
+  const encode = (bitmap: ImageBitmap, w: number, h: number, type: string, quality: number): Promise<Blob> =>
+    new Promise((resolve, reject) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("encoding failed"))), type, quality);
+    });
+
+  $("compress").addEventListener("click", async () => {
+    revoke();
+    $("results").textContent = "";
+    const files = Array.from(filesInput.files ?? []);
+    if (files.length === 0) { $("status").textContent = "Choose at least one image"; return; }
+    $("status").textContent = "Compressing...";
+    const quality = Number(qualityInput.value);
+    let ok = 0;
+    const failures: string[] = [];
+    for (const file of files) {
+      let bitmap: ImageBitmap;
+      try {
+        bitmap = await createImageBitmap(file);
+      } catch {
+        failures.push(`${file.name} is not a valid image`);
+        continue;
+      }
+      const [tw, th] = targetSize(bitmap.width, bitmap.height);
+      const outType = file.type === "image/png" ? "image/png" : file.type === "image/webp" ? "image/webp" : "image/jpeg";
+      try {
+        let blob = await encode(bitmap, tw, th, outType, quality);
+        if (blob.size >= file.size && !widthInput.value && !heightInput.value) blob = file;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        results.push({
+          name: file.name,
+          original: file.size,
+          compressed: bytes.length,
+          bytes,
+          url: URL.createObjectURL(blob),
+          originalUrl: URL.createObjectURL(file),
+          type: outType,
+        });
+        ok++;
+      } catch (err: any) {
+        failures.push(`${file.name}: ${err.message}`);
+      } finally {
+        bitmap.close();
+      }
+    }
+    if (ok === 0) { $("status").textContent = `Error: ${failures.join("; ") || "no images could be compressed"}`; return; }
+    const saved = results.reduce((acc, r) => acc + r.original - r.compressed, 0);
+    const total = results.reduce((acc, r) => acc + r.original, 0);
+    let dims = "";
+    if (results.length === 1 && (widthInput.value || heightInput.value)) {
+      try {
+        const bmp = await createImageBitmap(new Blob([new Uint8Array(results[0].bytes).buffer], { type: results[0].type }));
+        dims = ` - ${bmp.width}x${bmp.height}`;
+        bmp.close();
+      } catch {}
+    }
+    const larger = results.some((r) => r.compressed > r.original);
+    const failureText = failures.length ? `, ${failures.length} failed - ${failures.join("; ")}` : "";
+    $("status").textContent = `${ok} file(s) processed${failureText} - ${saved >= 0 ? "saved" : "added"} ${Math.abs(saved)} bytes (${total ? Math.round(saved / total * 100) : 0}%)${dims}${larger ? " - some outputs are larger; originals are available" : ""}`;
+    renderResults();
+  });
+
+  const renderResults = () => {
+    const table = document.createElement("table");
+    table.innerHTML = "<thead><tr><th>File</th><th>Original</th><th>Compressed</th><th>Saved</th><th>Download</th></tr></thead>";
+    const body = document.createElement("tbody");
+    for (const r of results) {
+      const row = document.createElement("tr");
+      const saved = r.original - r.compressed;
+      const pct = r.original ? Math.round(saved / r.original * 100) : 0;
+      for (const text of [r.name, format(r.original), format(r.compressed), `${pct}%`]) {
+        const cell = document.createElement("td");
+        cell.textContent = text;
+        row.appendChild(cell);
+      }
+      const linkCell = document.createElement("td");
+      const a = document.createElement("a");
+      a.href = r.url;
+      a.download = r.name;
+      a.textContent = "Download";
+      linkCell.appendChild(a);
+      if (r.compressed > r.original) {
+        const orig = document.createElement("a");
+        orig.href = r.originalUrl;
+        orig.download = r.name;
+        orig.dataset.original = "true";
+        orig.textContent = " Download original";
+        linkCell.appendChild(orig);
+      }
+      row.appendChild(linkCell);
+      body.appendChild(row);
+    }
+    table.appendChild(body);
+    $("results").replaceChildren(table);
+  };
+
+  const format = (n: number) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(2)} MB`;
+
+  $("zip").addEventListener("click", () => {
+    if (results.length === 0) { $("status").textContent = "Compress images first"; return; }
+    const zip = zipSync(Object.fromEntries(results.map((r) => [r.name, r.bytes])));
+    const blob = new Blob([new Uint8Array(zip).buffer], { type: "application/zip" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "compressed.zip";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+</script>
+<style is:global>
+  .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 1.5rem; text-align: center; cursor: pointer; }
+  .dropzone:hover { border-color: var(--accent); }
+</style>

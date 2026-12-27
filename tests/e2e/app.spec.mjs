@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { makeInvalid, makeJpeg, makePng, makeTinyPng } from "../fixtures/images.mjs";
+import { readFileSync } from "node:fs";
+
+const samplePdf = readFileSync(new URL("../fixtures/sample.pdf", import.meta.url));
+const compressedPdf = readFileSync(new URL("../fixtures/compressed.pdf", import.meta.url));
 
 test("homepage renders hero, count and catalogue", async ({ page }) => {
   await page.goto("/");
@@ -106,6 +111,87 @@ test("paste UI creates a paste and renders Markdown", async ({ page }) => {
   await expect(page.locator("#create-status")).toContainText("Created:");
   await expect(page.getByRole("heading", { name: "From UI" })).toBeVisible();
   await expect(page.locator("#output code.language-js")).toBeVisible();
+});
+
+test("image compressor compresses multiple files and produces a ZIP", async ({ page }) => {
+  await page.goto("/image-compress");
+  await page.locator("#files").setInputFiles([
+    { name: "noise.png", mimeType: "image/png", buffer: makePng() },
+    { name: "photo.jpg", mimeType: "image/jpeg", buffer: makeJpeg() },
+  ]);
+  await page.locator("#quality").fill("0.5");
+  await page.getByRole("button", { name: "Compress images" }).click();
+  await expect(page.locator("#status")).toContainText("2 file(s)");
+  await expect(page.locator("#results tbody tr")).toHaveCount(2);
+  await expect(page.locator("#results")).toContainText("%");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download ZIP" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("compressed.zip");
+  const path = await download.path();
+  const { unzipSync } = await import("fflate");
+  const fs = await import("node:fs/promises");
+  const entries = unzipSync(new Uint8Array(await fs.readFile(path)));
+  expect(Object.keys(entries).sort()).toEqual(["noise.png", "photo.jpg"]);
+});
+
+test("image compressor preserves aspect ratio and reports invalid files", async ({ page }) => {
+  await page.goto("/image-compress");
+  await page.locator("#files").setInputFiles({ name: "bad.jpg", mimeType: "image/jpeg", buffer: makeInvalid() });
+  await page.getByRole("button", { name: "Compress images" }).click();
+  await expect(page.locator("#status")).toContainText("Error:");
+  await page.locator("#files").setInputFiles({ name: "noise.png", mimeType: "image/png", buffer: makePng() });
+  await page.locator("#width").fill("80");
+  await page.getByRole("button", { name: "Compress images" }).click();
+  await expect(page.locator("#status")).toContainText("80x80");
+});
+
+test("PDF compressor reduces size, previews and offers download", async ({ page }) => {
+  await page.goto("/pdf-compress");
+  await page.locator("#files").setInputFiles({ name: "sample.pdf", mimeType: "application/pdf", buffer: samplePdf });
+  await page.locator("#level").selectOption("recommended");
+  await page.getByRole("button", { name: "Compress PDF" }).click();
+  await expect(page.locator("#status")).toContainText("saved", { timeout: 20000 });
+  await expect(page.locator("#result")).toContainText("%");
+  await expect(page.locator("#preview")).toHaveAttribute("src", /^blob:/);
+  await expect(page.locator("#download")).toHaveAttribute("download", "sample.pdf");
+});
+
+test("PDF compressor reports invalid and encrypted PDFs clearly and offers original", async ({ page }) => {
+  await page.goto("/pdf-compress");
+  await page.locator("#files").setInputFiles({ name: "bad.pdf", mimeType: "application/pdf", buffer: makeInvalid() });
+  await page.getByRole("button", { name: "Compress PDF" }).click();
+  await expect(page.locator("#status")).toContainText("Error:", { timeout: 20000 });
+  await page.locator("#files").setInputFiles({ name: "broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.5\ntruncated") });
+  await page.getByRole("button", { name: "Compress PDF" }).click();
+  await expect(page.locator("#status")).toContainText(/encrypted|corrupted|damaged|password/i, { timeout: 20000 });
+  expect(await page.locator("#status").textContent()).not.toMatch(/Error: \d+/);
+  await expect(page.locator("#original-download")).toBeVisible();
+});
+
+test("PDF compressor offers the original when output is larger", async ({ page }) => {
+  await page.goto("/pdf-compress");
+  await page.locator("#files").setInputFiles({ name: "compact.pdf", mimeType: "application/pdf", buffer: compressedPdf });
+  await page.getByRole("button", { name: "Compress PDF" }).click();
+  await expect(page.locator("#status")).toContainText(/(saved|added)/, { timeout: 20000 });
+  await expect(page.locator("#original-download")).toBeVisible();
+});
+
+test("image compressor reports invalid files in mixed batches and warns when resized output grows", async ({ page }) => {
+  await page.goto("/image-compress");
+  await page.locator("#files").setInputFiles([
+    { name: "bad.jpg", mimeType: "image/jpeg", buffer: makeInvalid() },
+    { name: "tiny.png", mimeType: "image/png", buffer: makeTinyPng() },
+  ]);
+  await page.getByRole("button", { name: "Compress images" }).click();
+  await expect(page.locator("#status")).toContainText("bad.jpg", { timeout: 20000 });
+  await expect(page.locator("#status")).toContainText("failed");
+  await page.locator("#files").setInputFiles({ name: "tiny.png", mimeType: "image/png", buffer: makeTinyPng() });
+  await page.locator("#width").fill("400");
+  await page.getByRole("button", { name: "Compress images" }).click();
+  await expect(page.locator("#status")).toContainText("larger", { timeout: 20000 });
+  await expect(page.locator("#results a[data-original]")).toBeVisible();
 });
 
 test("theme switching and responsive layout", async ({ page }) => {
