@@ -3,9 +3,9 @@ import loadWASM from "@okathira/ghostpdl-wasm";
 type Message = { bytes: Uint8Array; level: "low" | "recommended" | "maximum" };
 
 const presets: Record<Message["level"], string> = {
-  low: "/printer",
-  recommended: "/ebook",
-  maximum: "/screen",
+  low: "/prepress",
+  recommended: "/printer",
+  maximum: "/ebook",
 };
 
 self.onmessage = async (event: MessageEvent<Message>) => {

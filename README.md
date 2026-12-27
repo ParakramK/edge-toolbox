@@ -40,5 +40,4 @@ after CI passes. Required repository secrets: `CLOUDFLARE_API_TOKEN`,
 ## License
 
 AGPL-3.0-only (`LICENSE`). Includes Ghostscript/Artifex `ghostpdl-wasm`
-(AGPL-3.0, loaded on demand for strong PDF compression) and qpdf via
-`qpdf-run` (Apache-2.0).
+(AGPL-3.0, loaded on demand for PDF compression).

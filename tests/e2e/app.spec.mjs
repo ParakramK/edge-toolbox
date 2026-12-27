@@ -154,7 +154,7 @@ test("PDF compressor reduces size, previews and offers download", async ({ page 
   await page.locator("#files").setInputFiles({ name: "sample.pdf", mimeType: "application/pdf", buffer: samplePdf });
   await page.locator("#level").selectOption("recommended");
   await page.getByRole("button", { name: "Compress PDF" }).click();
-  await expect(page.locator("#status")).toContainText("saved", { timeout: 20000 });
+  await expect(page.locator("#status")).toContainText("saved", { timeout: 60000 });
   await expect(page.locator("#result")).toContainText("%");
   await expect(page.locator("#preview")).toHaveAttribute("src", /^blob:/);
   await expect(page.locator("#download")).toHaveAttribute("download", "sample.pdf");
@@ -165,45 +165,39 @@ test("PDF compressor reports invalid and encrypted PDFs clearly and offers origi
   await page.locator("#files").setInputFiles({ name: "bad.pdf", mimeType: "application/pdf", buffer: makeInvalid() });
   await page.getByRole("button", { name: "Compress PDF" }).click();
   await expect(page.locator("#status")).toContainText("Error:", { timeout: 20000 });
-  await page.locator("#files").setInputFiles({ name: "broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.5\ntruncated") });
+  await page.locator("#files").setInputFiles({ name: "locked.pdf", mimeType: "application/pdf", buffer: encryptedPdf });
   await page.getByRole("button", { name: "Compress PDF" }).click();
-  await expect(page.locator("#status")).toContainText(/encrypted|corrupted|damaged|password/i, { timeout: 20000 });
+  await expect(page.locator("#status")).toContainText(/encrypted|corrupted|damaged|password/i, { timeout: 60000 });
   expect(await page.locator("#status").textContent()).not.toMatch(/Error: \d+/);
   await expect(page.locator("#original-download")).toBeVisible();
 });
 
-test("PDF strong compression loads WASM lazily, shrinks image-heavy PDFs, and cleans temp files", async ({ page }) => {
+test("PDF compressor loads WASM lazily, honors selected level, and cleans temp files", async ({ page }) => {
   const wasmRequests = [];
   page.on("request", (req) => { if (/\/gs-[^/]+\.wasm/.test(req.url())) wasmRequests.push(req.url()); });
   await page.goto("/pdf-compress");
   expect(wasmRequests).toHaveLength(0);
   await page.locator("#files").setInputFiles({ name: "image-heavy.pdf", mimeType: "application/pdf", buffer: imageHeavyPdf });
-  await page.locator("#level").selectOption("maximum");
-  await page.getByRole("button", { name: "Strong compression" }).click();
+  await page.locator("#level").selectOption("low");
+  await page.getByRole("button", { name: "Compress PDF" }).click();
   await expect(page.locator("#status")).toContainText(/saved|added/, { timeout: 60000 });
   expect(wasmRequests.length).toBeGreaterThan(0);
-  const pct = Number((await page.locator("#result").textContent()).match(/(-?\d+)%/)[1]);
-  expect(pct).toBeGreaterThanOrEqual(20);
+  const lowPct = Number((await page.locator("#result").textContent()).match(/(-?\d+)%/)[1]);
   await expect(page.locator("#download")).toBeVisible();
   await expect(page.locator("#preview")).toHaveAttribute("src", /^blob:/);
-  await page.getByRole("button", { name: "Strong compression" }).click();
+  await page.locator("#level").selectOption("maximum");
+  await page.getByRole("button", { name: "Compress PDF" }).click();
   await expect(page.locator("#status")).toContainText(/saved|added/, { timeout: 60000 });
-});
-
-test("PDF strong compression reports failures clearly and offers original", async ({ page }) => {
-  await page.goto("/pdf-compress");
-  await page.locator("#files").setInputFiles({ name: "locked.pdf", mimeType: "application/pdf", buffer: encryptedPdf });
-  await page.getByRole("button", { name: "Strong compression" }).click();
-  await expect(page.locator("#status")).toContainText(/encrypted|corrupted|damaged|password|failed/i, { timeout: 60000 });
-  expect(await page.locator("#status").textContent()).not.toMatch(/Error: \d+/);
-  await expect(page.locator("#original-download")).toBeVisible();
+  const maxPct = Number((await page.locator("#result").textContent()).match(/(-?\d+)%/)[1]);
+  expect(maxPct).toBeGreaterThan(lowPct);
+  expect(maxPct).toBeLessThan(96);
 });
 
 test("PDF compressor offers the original when output is larger", async ({ page }) => {
   await page.goto("/pdf-compress");
   await page.locator("#files").setInputFiles({ name: "compact.pdf", mimeType: "application/pdf", buffer: compressedPdf });
   await page.getByRole("button", { name: "Compress PDF" }).click();
-  await expect(page.locator("#status")).toContainText(/(saved|added)/, { timeout: 20000 });
+  await expect(page.locator("#status")).toContainText(/(saved|added)/, { timeout: 60000 });
   await expect(page.locator("#original-download")).toBeVisible();
 });
 

@@ -1,9 +1,9 @@
 ---
 import Base from "../layouts/Base.astro";
 ---
-<Base title="PDF compressor" description="Compress PDFs in your browser without uploading them. Lossless structural optimization.">
+<Base title="PDF compressor" description="Compress PDFs in your browser without uploading them using Ghostscript WASM.">
   <h1>PDF compressor</h1>
-  <p class="subtitle">Optimize PDF structure in your browser. Files are never uploaded, and pages, fonts and vectors are preserved.</p>
+  <p class="subtitle">Reduce PDF size in your browser with Ghostscript WASM. Files are never uploaded. Pick a compression level to balance quality and size.</p>
   <div class="card">
     <div id="drop" class="dropzone" tabindex="0" role="button" aria-label="Drop a PDF here or browse files">
       <p>Drop your PDF here or browse files</p>
@@ -12,24 +12,21 @@ import Base from "../layouts/Base.astro";
     <div style="margin-top: 1rem">
       <label for="level">Compression level</label>
       <select id="level">
-        <option value="low">Low compression - Better quality</option>
-        <option value="recommended" selected>Recommended - Balanced</option>
-        <option value="maximum">Maximum compression - Smaller file</option>
+        <option value="low">Low - Best quality (300 dpi)</option>
+        <option value="recommended" selected>Recommended - Balanced (300 dpi)</option>
+        <option value="maximum">Maximum - Smaller file (150 dpi)</option>
       </select>
     </div>
     <div class="actions">
       <button id="compress" class="primary" type="button">Compress PDF</button>
-      <button id="strong" type="button">Strong compression</button>
     </div>
-    <p style="font-size:0.85rem;color:var(--muted)">Compress PDF uses lossless structural optimization. Strong compression downsamples embedded images via Ghostscript WASM (~15 MB one-time download) and may reduce image quality.</p>
+    <p style="font-size:0.85rem;color:var(--muted)">Powered by Ghostscript WASM (~15 MB one-time download, cached by your browser). Higher compression downsamples embedded images and may reduce image detail.</p>
     <div id="status" role="status" aria-live="polite"></div>
     <div id="result"></div>
     <iframe id="preview" title="Compressed PDF preview" style="display:none; width:100%; height:480px; border:1px solid var(--border); border-radius:8px"></iframe>
   </div>
 </Base>
 <script>
-  import { createQpdfRunner } from "qpdf-run";
-
   const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement | HTMLDivElement | HTMLSelectElement | HTMLIFrameElement;
   const filesInput = $("files") as HTMLInputElement;
   const drop = $("drop");
@@ -46,7 +43,7 @@ import Base from "../layouts/Base.astro";
   };
 
   const friendlyError = (err: any) => {
-    const msg = String(err?.message ?? "qpdf failed");
+    const msg = String(err?.message ?? "compression failed");
     if (/^\d+$/.test(msg) || /exception|pointer/i.test(msg)) {
       return "PDF could not be processed. It may be encrypted, password-protected, or corrupted.";
     }
@@ -75,34 +72,28 @@ import Base from "../layouts/Base.astro";
     filesInput.files = (e as DragEvent).dataTransfer?.files ?? null;
   });
 
-  const argsFor = (level: string) => {
-    if (level === "low") return ["--stream-data=compress", "--object-streams=preserve", "--", "input.pdf", "output.pdf"];
-    if (level === "maximum") return ["--stream-data=compress", "--object-streams=generate", "--recompress-flate", "--compression-level=9", "--normalize-content=y", "--", "input.pdf", "output.pdf"];
-    return ["--stream-data=compress", "--object-streams=generate", "--recompress-flate", "--compression-level=6", "--", "input.pdf", "output.pdf"];
-  };
-
   const format = (n: number) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(2)} MB`;
 
-  const runStrong = (bytes: Uint8Array, level: string): Promise<Uint8Array> =>
+  const compressPdf = (bytes: Uint8Array, level: string): Promise<Uint8Array> =>
     new Promise((resolve, reject) => {
       const worker = new Worker(new URL("../workers/gs-pdf.worker.ts", import.meta.url), { type: "module" });
-      const timer = setTimeout(() => { worker.terminate(); reject(new Error("strong compression timed out")); }, 60000);
+      const timer = setTimeout(() => { worker.terminate(); reject(new Error("compression timed out")); }, 60000);
       worker.onmessage = (e: MessageEvent<{ ok: boolean; bytes?: Uint8Array; error?: string }>) => {
         clearTimeout(timer);
         worker.terminate();
         if (e.data.ok && e.data.bytes) resolve(e.data.bytes);
-        else reject(new Error(e.data.error || "strong compression failed"));
+        else reject(new Error(e.data.error || "compression failed"));
       };
-      worker.onerror = () => { clearTimeout(timer); worker.terminate(); reject(new Error("strong compression failed")); };
+      worker.onerror = () => { clearTimeout(timer); worker.terminate(); reject(new Error("compression failed")); };
       worker.postMessage({ bytes, level });
     });
 
-  const showResult = (file: File, input: Uint8Array, output: Uint8Array, engine: string) => {
+  const showResult = (file: File, input: Uint8Array, output: Uint8Array) => {
     const blob = new Blob([new Uint8Array(output).buffer], { type: "application/pdf" });
     previewUrl = URL.createObjectURL(blob);
     const saved = input.length - output.length;
     const pct = Math.round(saved / input.length * 100);
-    $("status").textContent = `${engine}: ${saved >= 0 ? "saved" : "added"} ${Math.abs(saved)} bytes (${pct}%)`;
+    $("status").textContent = `${saved >= 0 ? "saved" : "added"} ${Math.abs(saved)} bytes (${pct}%)`;
     const wrap = document.createElement("div");
     wrap.innerHTML = `<table><tbody><tr><td>Original</td><td>${format(input.length)}</td></tr><tr><td>Compressed</td><td>${format(output.length)}</td></tr><tr><td>Change</td><td>${pct}%</td></tr></tbody></table>`;
     const actions = document.createElement("div");
@@ -126,10 +117,10 @@ import Base from "../layouts/Base.astro";
     preview.style.display = "block";
   };
 
-  const handle = async (strong: boolean) => {
+  $("compress").addEventListener("click", async () => {
     const file = filesInput.files?.[0];
     if (!file) { $("status").textContent = "Choose a PDF file"; return; }
-    $("status").textContent = strong ? "Loading strong compressor..." : "Compressing...";
+    $("status").textContent = "Loading compressor...";
     $("result").textContent = "";
     preview.style.display = "none";
     clearUrls();
@@ -140,33 +131,16 @@ import Base from "../layouts/Base.astro";
       if (new TextDecoder("latin1").decode(input).includes("/Encrypt")) {
         throw new Error("encrypted PDFs are not supported; remove the password first");
       }
-      let output: Uint8Array;
-      if (strong) {
-        output = await runStrong(input, levelSel.value);
-      } else {
-        const qpdf = await createQpdfRunner({
-          workerUrl: new URL("qpdf-run/worker", import.meta.url).href,
-          qpdfJsUrl: new URL("qpdf-run/qpdf.js", import.meta.url).href,
-          wasmUrl: new URL("qpdf-run/qpdf.wasm", import.meta.url).href,
-        });
-        try {
-          output = await qpdf.runOne({ input, inputName: "input.pdf", outputName: "output.pdf", args: argsFor(levelSel.value) });
-        } finally {
-          await qpdf.destroy();
-        }
-      }
+      const output = await compressPdf(input, levelSel.value);
       if (output.length === 0 || String.fromCharCode(...output.slice(0, 5)) !== "%PDF-") {
         throw new Error("the compressor did not produce a valid PDF; the file may be encrypted or corrupted");
       }
-      showResult(file, input, output, strong ? "Strong compression" : "Lossless optimization");
+      showResult(file, input, output);
     } catch (err: any) {
       $("status").textContent = `Error: ${friendlyError(err)}`;
       $("result").replaceChildren(originalLink(file));
     }
-  };
-
-  $("compress").addEventListener("click", () => handle(false));
-  $("strong").addEventListener("click", () => handle(true));
+  });
 </script>
 <style is:global>
   .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 1.5rem; text-align: center; cursor: pointer; }
