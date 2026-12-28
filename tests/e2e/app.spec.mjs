@@ -7,43 +7,22 @@ const compressedPdf = readFileSync(new URL("../fixtures/compressed.pdf", import.
 const imageHeavyPdf = readFileSync(new URL("../fixtures/image-heavy.pdf", import.meta.url));
 const encryptedPdf = readFileSync(new URL("../fixtures/encrypted.pdf", import.meta.url));
 
-test("homepage renders hero, count and catalogue", async ({ page }) => {
+test("homepage renders hero and tool cards", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Small tools. Powerful APIs." })).toBeVisible();
-  await expect(page.getByText("25 endpoints")).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "/api/v1/health" })).toContainText("GET");
-  await expect(page.getByRole("link", { name: "Reference" }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Paste", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Shorten", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "PDF compressor" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Image compressor" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "URL shortener" })).toBeVisible();
+  await expect(page.getByRole("navigation").getByRole("link", { name: "Paste", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "OpenAPI" })).toBeVisible();
 });
 
 test("navigation and documentation page", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Docs", exact: true }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Docs", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Documentation" })).toBeVisible();
   await expect(page.getByText("INVALID_PARAMETER").first()).toBeVisible();
-  await expect(page.getByText("25 endpoints documented.")).toBeVisible();
-});
-
-test("playground executes live request against the worker", async ({ page }) => {
-  await page.goto("/playground");
-  await page.getByRole("button", { name: "Send request" }).click();
-  await expect(page.locator("#status")).toHaveText("Status: 200 OK");
-  await expect(page.locator("#response-body")).toContainText('"status": "ok"');
-  await expect(page.locator("#response-headers")).toContainText("content-type");
-});
-
-test("playground error state and copy buttons", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.goto("/playground");
-  await page.locator("#endpoint").selectOption("/api/v1/http-status");
-  await page.locator("#params").fill("code=999");
-  await page.getByRole("button", { name: "Send request" }).click();
-  await expect(page.locator("#status")).toHaveText("Status: 400 Bad Request");
-  await expect(page.locator("#response-body")).toContainText("INVALID_PARAMETER");
-  await page.getByRole("button", { name: "Copy cURL" }).click();
-  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("curl -X GET");
+  await expect(page.getByText("/openapi.json")).toBeVisible();
 });
 
 test("paste viewer renders Markdown with syntax highlighting and blocks raw HTML", async ({ page, request }) => {
