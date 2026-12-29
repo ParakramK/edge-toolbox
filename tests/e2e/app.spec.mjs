@@ -53,6 +53,32 @@ test("browser tools: JSON format, SHA-256 and MD5 vectors, JWT decode", async ({
   await expect(page.locator("#status")).toContainText("Error:");
 });
 
+test("analysis tools: equation solver, log analyzer, CSV sums, binary inspector", async ({ page }) => {
+  await page.goto("/tools?tool=equation-solve");
+  await page.locator("#input").fill("1,-3,2");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText("x1 =");
+  const out = await page.locator("#output").textContent();
+  expect(out).toMatch(/1(\.00000000000)?/);
+  expect(out).toMatch(/2(\.00000000000)?/);
+
+  await page.goto("/tools?tool=log-analyze");
+  await page.locator("#input").fill("2026-01-01T00:00:00 INFO started\n2026-01-01T00:00:01 ERROR failed 42\n2026-01-01T00:00:02 ERROR failed 43");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText("lines: 3");
+  await expect(page.locator("#output")).toContainText("ERROR=2");
+
+  await page.goto("/tools?tool=csv-process");
+  await page.locator("#input").fill("name,score\na,3\nb,4");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText("score=7");
+
+  await page.goto("/tools?tool=binary-inspect");
+  await page.locator("#input").fill("7f454c46020001000000000000000000");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText("ELF");
+});
+
 test("paste viewer renders Markdown with syntax highlighting and blocks raw HTML", async ({ page, request }) => {
   const create = await request.post("http://localhost:18788/api/v1/paste", {
     data: {

@@ -36,7 +36,7 @@ On failure: `{"success": false, "error": {"code": "...", "message": "..."}}`. No
 - Short links and pastes: random 16-char IDs, `expires_in` 60-2592000s.
 - Storage abuse protection: per-edge-IP rate limiting (approximate, per Cloudflare location).
 - Compression tools run in the browser; files are never uploaded.
-- Developer tools at `/tools` (JSON, YAML/TOML, encoding, hashing, JWT decode, ULID/OTP) also run in the browser; generator/lookup entries call `/api/v1/*`. JWT decoding does not verify signatures. MD5 is checksum-only and not secure.
+- Developer tools at `/tools` (JSON, YAML/TOML, encoding, hashing, JWT decode, ULID/OTP, binary inspector, file fingerprint, log analyzer, CSV processor, equation solver) also run in the browser; generator/lookup entries call `/api/v1/*`. JWT decoding does not verify signatures. MD5 is checksum-only and not secure.
 
 ## Reference and self-hosting
 
