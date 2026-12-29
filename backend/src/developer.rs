@@ -247,12 +247,20 @@ fn base32_encode(data: &[u8]) -> String {
 }
 
 fn base32_decode(s: &str) -> Result<Vec<u8>, ApiError> {
-    let clean: String = s.chars().filter(|c| !c.is_whitespace() && *c != '=').collect::<String>().to_uppercase();
+    let clean: String = s
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '=')
+        .collect::<String>()
+        .to_uppercase();
     let mut out = Vec::new();
     let mut acc: u32 = 0;
     let mut bits = 0;
     for c in clean.bytes() {
-        let v = BASE32.iter().position(|&b| b == c).ok_or_else(|| ApiError::InvalidParameter("invalid base32 secret".into()))? as u32;
+        let v = BASE32
+            .iter()
+            .position(|&b| b == c)
+            .ok_or_else(|| ApiError::InvalidParameter("invalid base32 secret".into()))?
+            as u32;
         acc = (acc << 5) | v;
         bits += 5;
         if bits >= 8 {
@@ -275,7 +283,12 @@ fn sha1(data: &[u8]) -> [u8; 20] {
     for chunk in msg.chunks_exact(64) {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -331,7 +344,12 @@ fn hmac_sha1(key: &[u8], msg: &[u8]) -> [u8; 20] {
 fn hotp(secret: &[u8], counter: u64) -> String {
     let mac = hmac_sha1(secret, &counter.to_be_bytes());
     let offset = (mac[19] & 0x0f) as usize;
-    let code = (u32::from_be_bytes([mac[offset] & 0x7f, mac[offset + 1], mac[offset + 2], mac[offset + 3]]) % 1_000_000) as u64;
+    let code = (u32::from_be_bytes([
+        mac[offset] & 0x7f,
+        mac[offset + 1],
+        mac[offset + 2],
+        mac[offset + 3],
+    ]) % 1_000_000) as u64;
     format!("{code:06}")
 }
 
@@ -420,10 +438,19 @@ mod tests {
         let u = ulid_at(1_700_000_000_000);
         assert_eq!(u.len(), 26);
         assert!(u.bytes().all(|b| CROCKFORD.contains(&b)));
-        assert_eq!(base32_encode(b"12345678901234567890"), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
-        assert_eq!(base32_decode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap(), b"12345678901234567890");
+        assert_eq!(
+            base32_encode(b"12345678901234567890"),
+            "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        );
+        assert_eq!(
+            base32_decode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap(),
+            b"12345678901234567890"
+        );
         // RFC 4226 HOTP test vectors, secret ASCII "12345678901234567890".
-        let expected = ["755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489"];
+        let expected = [
+            "755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583",
+            "399871", "520489",
+        ];
         for (i, e) in expected.iter().enumerate() {
             assert_eq!(hotp(b"12345678901234567890", i as u64), *e);
         }
