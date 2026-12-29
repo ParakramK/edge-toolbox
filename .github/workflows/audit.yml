@@ -43,18 +43,44 @@ jobs:
           NO_COLOR: "1"
           CARGO_TERM_COLOR: never
         run: |
+          marker='<!-- dependency-audit -->'
           {
+            echo "$marker"
             echo "## cargo audit"
             cargo audit --color never --file backend/Cargo.lock --deny unmaintained 2>&1 || echo "CARGO_AUDIT_FOUND"
             echo "## pnpm audit (high/critical)"
             pnpm audit --audit-level high 2>&1 || echo "PNPM_AUDIT_FOUND"
           } > audit.txt
           cat audit.txt
-          if grep -qE "CARGO_AUDIT_FOUND|PNPM_AUDIT_FOUND" audit.txt; then
-            existing=$(gh issue list --state open --search '"Dependency audit findings" in:title' --json number --jq '.[0].number // empty')
-            if [ -n "$existing" ]; then
-              gh issue comment "$existing" --body-file audit.txt
+
+          find_audit_comment() {
+            gh api --paginate "repos/${{ github.repository }}/issues/$1/comments" \
+              --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | startswith("'"$marker"'"))] | .[0].id // empty'
+          }
+
+          upsert_audit_comment() {
+            local cid
+            cid=$(find_audit_comment "$1")
+            if [ -n "$cid" ]; then
+              gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$cid" -F body=@"$2"
             else
-              gh issue create --title "Dependency audit findings" --body-file audit.txt
+              gh api -X POST "repos/${{ github.repository }}/issues/$1/comments" -F body=@"$2"
+            fi
+          }
+
+          existing=$(gh issue list --state open --search '"Dependency audit findings" in:title' --json number --jq '.[0].number // empty')
+          if grep -qE "CARGO_AUDIT_FOUND|PNPM_AUDIT_FOUND" audit.txt; then
+            if [ -n "$existing" ]; then
+              upsert_audit_comment "$existing" audit.txt
+            else
+              gh issue create --title "Dependency audit findings" --body "Findings are posted and updated in a single comment by the dependency audit workflow."
+              existing=$(gh issue list --state open --search '"Dependency audit findings" in:title' --json number --jq '.[0].number')
+              upsert_audit_comment "$existing" audit.txt
+            fi
+          elif [ -n "$existing" ]; then
+            printf '%s\n%s\n' "$marker" "No high/critical dependency findings in the latest audit run." > audit-clean.txt
+            cid=$(find_audit_comment "$existing")
+            if [ -n "$cid" ]; then
+              gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$cid" -F body=@audit-clean.txt
             fi
           fi
