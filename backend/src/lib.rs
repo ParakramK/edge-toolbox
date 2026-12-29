@@ -169,6 +169,11 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         "/api/v1/random",
         "/api/v1/password",
         "/api/v1/http-status",
+        "/api/v1/cidr",
+        "/api/v1/semver",
+        "/api/v1/color",
+        "/api/v1/chmod",
+        "/api/v1/cron",
         "/api/v1/qr",
         "/api/v1/shorten",
         "/api/v1/paste",
@@ -181,6 +186,9 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         "/api/v1/log-analyze",
         "/api/v1/csv-process",
         "/api/v1/fingerprint",
+        "/api/v1/regex-test",
+        "/api/v1/certificate",
+        "/api/v1/sql-format",
         "/api/v1/base64",
         "/api/v1/url-encode",
         "/api/v1/url-decode",
@@ -255,6 +263,17 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             Ok(res) => with_cors(res, origin),
             Err(e) => json_response(e.body(), e.status(), origin),
         };
+    }
+
+    if path == "/swagger" {
+        if method != Method::Get {
+            let e = ApiError::MethodNotAllowed;
+            return json_response(e.body(), e.status(), origin);
+        }
+        let html = r##"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Edge Toolbox API reference</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist/swagger-ui.css"></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist/swagger-ui-bundle.js"></script><script>window.onload=function(){window.ui=SwaggerUIBundle({url:"/openapi.json",dom_id:"#swagger-ui"});};</script></body></html>"##;
+        let mut res = Response::from_html(html)?;
+        res.headers_mut().set("Cache-Control", "no-store")?;
+        return with_cors(res, origin);
     }
 
     if path == "/api/v1/dns" {
@@ -370,6 +389,54 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 .parse::<u16>()
                 .map_err(|_| ApiError::InvalidParameter("invalid code".into()))?;
             developer::http_status_data(code)
+        }
+        ("/api/v1/cidr", Method::Get) => {
+            let c = q("cidr").ok_or_else(|| ApiError::InvalidParameter("missing cidr".into()))?;
+            developer::cidr_data(&c)
+        }
+        ("/api/v1/semver", Method::Get) => {
+            let a = q("a").ok_or_else(|| ApiError::InvalidParameter("missing a".into()))?;
+            let b = q("b").ok_or_else(|| ApiError::InvalidParameter("missing b".into()))?;
+            developer::semver_compare(&a, &b)
+        }
+        ("/api/v1/color", Method::Get) => {
+            let c = q("color").ok_or_else(|| ApiError::InvalidParameter("missing color".into()))?;
+            developer::color_convert(&c)
+        }
+        ("/api/v1/chmod", Method::Get) => {
+            let m = q("mode").ok_or_else(|| ApiError::InvalidParameter("missing mode".into()))?;
+            developer::chmod_data(&m)
+        }
+        ("/api/v1/cron", Method::Get) => {
+            let expr = q("expression").ok_or_else(|| ApiError::InvalidParameter("missing expression".into()))?;
+            let after: i64 = q("after")
+                .map(|s| s.parse::<i64>().map_err(|_| ApiError::InvalidParameter("invalid after (epoch ms)".into())))
+                .transpose()?
+                .unwrap_or_else(routes::now_millis);
+            let count: usize = q("count")
+                .map(|s| s.parse::<usize>().map_err(|_| ApiError::InvalidParameter("invalid count".into())))
+                .transpose()?
+                .unwrap_or(5)
+                .min(20);
+            developer::cron_next(&expr, after, count)
+        }
+        ("/api/v1/regex-test", Method::Post) => {
+            let mut req = req;
+            let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
+            let parsed: Value = serde_json::from_str(&body).map_err(|_| ApiError::InvalidParameter("body must be JSON {pattern, text}".into()))?;
+            let pattern = parsed.get("pattern").and_then(Value::as_str).ok_or_else(|| ApiError::InvalidParameter("missing pattern".into()))?;
+            let text = parsed.get("text").and_then(Value::as_str).ok_or_else(|| ApiError::InvalidParameter("missing text".into()))?;
+            developer::regex_test(pattern, text)
+        }
+        ("/api/v1/certificate", Method::Post) => {
+            let mut req = req;
+            let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
+            developer::certificate_info(&body)
+        }
+        ("/api/v1/sql-format", Method::Post) => {
+            let mut req = req;
+            let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
+            developer::sql_format(&body)
         }
         ("/api/v1/echo", Method::Post) => {
             let mut req = req;

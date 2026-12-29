@@ -7,8 +7,8 @@
   },
   "servers": [
     {
-      "url": "http://localhost:8787",
-      "description": "Local Wrangler runtime"
+      "url": "/",
+      "description": "Same origin as the request"
     }
   ],
   "paths": {
@@ -867,6 +867,174 @@
         "responses": {
           "200": {
             "description": "Digest hex"
+          }
+        }
+      }
+    },
+    "/api/v1/cidr": {
+      "get": {
+        "summary": "CIDR / subnet calculator",
+        "tags": [
+          "Utilities"
+        ],
+        "parameters": [
+          {
+            "name": "cidr",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "e.g. 192.168.1.0/24"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Network, broadcast, usable range"
+          }
+        }
+      }
+    },
+    "/api/v1/semver": {
+      "get": {
+        "summary": "Semver comparison",
+        "tags": [
+          "Utilities"
+        ],
+        "parameters": [
+          {
+            "name": "a",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "First version"
+          },
+          {
+            "name": "b",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Second version"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Comparison result (-1/0/1)"
+          }
+        }
+      }
+    },
+    "/api/v1/color": {
+      "get": {
+        "summary": "Color conversion",
+        "tags": [
+          "Utilities"
+        ],
+        "parameters": [
+          {
+            "name": "color",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "#hex, rgb() or hsl()"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "hex/rgb/hsl/hsv"
+          }
+        }
+      }
+    },
+    "/api/v1/chmod": {
+      "get": {
+        "summary": "Chmod calculator",
+        "tags": [
+          "Utilities"
+        ],
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Octal or 9-char symbolic"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Octal and symbolic permissions"
+          }
+        }
+      }
+    },
+    "/api/v1/cron": {
+      "get": {
+        "summary": "Cron next runs",
+        "tags": [
+          "Utilities"
+        ],
+        "parameters": [
+          {
+            "name": "expression",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "5-field cron expression"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Next matching UTC times"
+          }
+        }
+      }
+    },
+    "/api/v1/regex-test": {
+      "post": {
+        "summary": "Regex tester",
+        "tags": [
+          "Utilities"
+        ],
+        "responses": {
+          "200": {
+            "description": "Matches with byte spans"
+          }
+        }
+      }
+    },
+    "/api/v1/certificate": {
+      "post": {
+        "summary": "Certificate parser (PEM/DER)",
+        "tags": [
+          "Utilities"
+        ],
+        "responses": {
+          "200": {
+            "description": "Subject, issuer, validity, serial"
+          }
+        }
+      }
+    },
+    "/api/v1/sql-format": {
+      "post": {
+        "summary": "SQL formatter",
+        "tags": [
+          "Utilities"
+        ],
+        "responses": {
+          "200": {
+            "description": "Formatted SQL"
           }
         }
       }

@@ -8,6 +8,7 @@ const groups: [string, [string, string][]][] = [
   ["Generators", [["uuid", "UUID (API)"], ["ulid", "ULID"], ["password", "Password (API)"], ["random", "Random number (API)"], ["otp", "OTP / TOTP"]]],
   ["Web", [["jwt-decode", "JWT decode (no signature verification)"], ["user-agent", "User-Agent parser"], ["http-status", "HTTP status lookup (API)"]]],
   ["Analysis", [["binary-inspect", "Binary inspector (file or hex text)"], ["fingerprint", "File fingerprint (browser; API: sha256/sha512)"], ["log-analyze", "Log analyzer"], ["csv-process", "CSV processor (filter + column sums)"], ["equation-solve", "Equation solver (polynomial coefficients)"]]],
+  ["Utilities (Rust API)", [["cidr", "CIDR / subnet calculator"], ["cron", "Cron next runs"], ["semver", "Semver compare (a,b)"], ["color", "Color conversion"], ["chmod", "Chmod calculator"], ["regex-test", "Regex tester (pattern in Input, text in second box)"], ["certificate", "Certificate parser (PEM)"], ["sql-format", "SQL formatter"]]],
 ];
 ---
 <Base title="Developer tools" description="JSON, YAML, TOML, encoding, hashing, generator and web utilities that run in your browser.">
@@ -310,6 +311,18 @@ const groups: [string, [string, string][]][] = [
       case "log-analyze": return apiPost("/api/v1/log-analyze", await textInput());
       case "csv-process": return apiPost(`/api/v1/csv-process?filter=${encodeURIComponent(input2.value.trim())}`, await textInput());
       case "equation-solve": return apiPost("/api/v1/equation-solve", JSON.stringify({ coefficients: (input2.value.trim() || s).split(/[,\s]+/).filter(Boolean).map(Number) }));
+      case "cidr": return apiText(`/api/v1/cidr?cidr=${encodeURIComponent(s.trim())}`);
+      case "semver": {
+        const [a, b] = s.split(",").map((x) => x.trim());
+        if (!a || !b) throw new Error("enter two versions separated by a comma");
+        return apiText(`/api/v1/semver?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);
+      }
+      case "color": return apiText(`/api/v1/color?color=${encodeURIComponent(s.trim())}`);
+      case "chmod": return apiText(`/api/v1/chmod?mode=${encodeURIComponent(s.trim())}`);
+      case "cron": return apiText(`/api/v1/cron?expression=${encodeURIComponent(s.trim())}`);
+      case "regex-test": return apiPost("/api/v1/regex-test", JSON.stringify({ pattern: s, text: input2.value }));
+      case "certificate": return apiPost("/api/v1/certificate", s);
+      case "sql-format": return apiPost("/api/v1/sql-format", s);
       default: throw new Error("unknown tool");
     }
   }

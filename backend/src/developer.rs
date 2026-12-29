@@ -647,6 +647,729 @@ pub fn equation_solve(coeffs_in: &[f64]) -> Result<Value, ApiError> {
     }))
 }
 
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+pub fn cidr_data(spec: &str) -> Result<Value, ApiError> {
+    let (ip_str, prefix_str) = spec
+        .split_once('/')
+        .ok_or_else(|| ApiError::InvalidParameter("cidr must look like 192.168.1.0/24".into()))?;
+    let prefix: u32 = prefix_str
+        .trim()
+        .parse()
+        .map_err(|_| ApiError::InvalidParameter("invalid prefix length".into()))?;
+    if let Ok(ip) = ip_str.trim().parse::<Ipv4Addr>() {
+        if prefix > 32 {
+            return Err(ApiError::InvalidParameter(
+                "IPv4 prefix must be <= 32".into(),
+            ));
+        }
+        let host_bits = 32 - prefix;
+        let mask: u32 = if prefix == 0 {
+            0
+        } else {
+            u32::MAX << host_bits
+        };
+        let network = u32::from(ip) & mask;
+        let broadcast = network | !mask;
+        let total: u64 = 1u64 << host_bits.min(63);
+        let first = if prefix >= 31 { network } else { network + 1 };
+        let last = if prefix >= 31 {
+            broadcast
+        } else {
+            broadcast - 1
+        };
+        return Ok(json!({
+            "cidr": spec, "version": 4, "prefix": prefix,
+            "network": Ipv4Addr::from(network).to_string(),
+            "broadcast": Ipv4Addr::from(broadcast).to_string(),
+            "netmask": Ipv4Addr::from(mask).to_string(),
+            "total_addresses": total,
+            "usable_hosts": if prefix >= 31 { total } else { total.saturating_sub(2) },
+            "first_usable": Ipv4Addr::from(first).to_string(),
+            "last_usable": Ipv4Addr::from(last).to_string(),
+        }));
+    }
+    let ip: Ipv6Addr = ip_str
+        .trim()
+        .parse()
+        .map_err(|_| ApiError::InvalidParameter("invalid IP address".into()))?;
+    if prefix > 128 {
+        return Err(ApiError::InvalidParameter(
+            "IPv6 prefix must be <= 128".into(),
+        ));
+    }
+    let mask: u128 = if prefix == 0 {
+        0
+    } else {
+        u128::MAX << (128 - prefix)
+    };
+    let network = u128::from(ip) & mask;
+    let broadcast = network | !mask;
+    Ok(json!({
+        "cidr": spec, "version": 6, "prefix": prefix,
+        "network": Ipv6Addr::from(network).to_string(),
+        "last_address": Ipv6Addr::from(broadcast).to_string(),
+        "netmask": Ipv6Addr::from(mask).to_string(),
+        "host_bits": 128 - prefix,
+    }))
+}
+
+pub fn semver_compare(a: &str, b: &str) -> Result<Value, ApiError> {
+    fn parse(s: &str) -> Result<(u64, u64, u64, Vec<String>), ApiError> {
+        let clean = s.trim().strip_prefix('v').unwrap_or(s.trim());
+        let (core, pre) = match clean.split_once('-') {
+            Some((c, p)) => (c, p.split('+').next().unwrap_or("")),
+            None => (clean.split('+').next().unwrap_or(""), ""),
+        };
+        let parts: Vec<&str> = core.split('.').collect();
+        if parts.len() != 3 {
+            return Err(ApiError::InvalidParameter(format!("invalid semver: {s}")));
+        }
+        let mut nums = [0u64; 3];
+        for (i, p) in parts.iter().enumerate() {
+            nums[i] = p
+                .parse()
+                .map_err(|_| ApiError::InvalidParameter(format!("invalid semver: {s}")))?;
+        }
+        let pre_parts = if pre.is_empty() {
+            Vec::new()
+        } else {
+            pre.split('.').map(|x| x.to_string()).collect()
+        };
+        Ok((nums[0], nums[1], nums[2], pre_parts))
+    }
+    let (a1, a2, a3, ap) = parse(a)?;
+    let (b1, b2, b3, bp) = parse(b)?;
+    let ord = match (a1.cmp(&b1), a2.cmp(&b2), a3.cmp(&b3)) {
+        (std::cmp::Ordering::Equal, std::cmp::Ordering::Equal, o) => o,
+        (o, _, _) if o != std::cmp::Ordering::Equal => o,
+        (_, o, _) => o,
+    };
+    let ord = if ord != std::cmp::Ordering::Equal {
+        ord
+    } else if ap.is_empty() && bp.is_empty() {
+        std::cmp::Ordering::Equal
+    } else if ap.is_empty() {
+        std::cmp::Ordering::Greater
+    } else if bp.is_empty() {
+        std::cmp::Ordering::Less
+    } else {
+        let mut result = std::cmp::Ordering::Equal;
+        for i in 0..ap.len().max(bp.len()) {
+            match (ap.get(i), bp.get(i)) {
+                (None, Some(_)) => {
+                    result = std::cmp::Ordering::Less;
+                    break;
+                }
+                (Some(_), None) => {
+                    result = std::cmp::Ordering::Greater;
+                    break;
+                }
+                (Some(x), Some(y)) => {
+                    let c = match (x.parse::<u64>(), y.parse::<u64>()) {
+                        (Ok(xn), Ok(yn)) => xn.cmp(&yn),
+                        _ => x.cmp(y),
+                    };
+                    if c != std::cmp::Ordering::Equal {
+                        result = c;
+                        break;
+                    }
+                }
+                (None, None) => break,
+            }
+        }
+        result
+    };
+    let cmp = match ord {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    };
+    Ok(
+        json!({"a": a, "b": b, "comparison": cmp, "result": match cmp { -1 => "a < b", 0 => "a = b", _ => "a > b" }}),
+    )
+}
+
+pub fn color_convert(input: &str) -> Result<Value, ApiError> {
+    let s = input.trim().to_lowercase();
+    let (mut r, mut g, mut b) = if let Some(hex) = s.strip_prefix('#') {
+        let h = match hex.len() {
+            3 => hex.chars().flat_map(|c| [c, c]).collect::<String>(),
+            6 => hex.to_string(),
+            _ => return Err(ApiError::InvalidParameter("invalid hex color".into())),
+        };
+        let v = u32::from_str_radix(&h, 16)
+            .map_err(|_| ApiError::InvalidParameter("invalid hex color".into()))?;
+        ((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    } else if s.starts_with("rgb") {
+        let inner = s[s
+            .find('(')
+            .ok_or_else(|| ApiError::InvalidParameter("invalid rgb()".into()))?
+            + 1
+            ..s.rfind(')')
+                .ok_or_else(|| ApiError::InvalidParameter("invalid rgb()".into()))?]
+            .to_string();
+        let parts: Vec<&str> = inner.split(',').collect();
+        if parts.len() != 3 {
+            return Err(ApiError::InvalidParameter("rgb() needs 3 channels".into()));
+        }
+        let chan = |x: &str| -> Result<f64, ApiError> {
+            let t = x.trim();
+            if let Some(p) = t.strip_suffix('%') {
+                let v: f64 = p
+                    .trim()
+                    .parse()
+                    .map_err(|_| ApiError::InvalidParameter("invalid rgb channel".into()))?;
+                Ok(v * 255.0 / 100.0)
+            } else {
+                t.parse::<f64>()
+                    .map_err(|_| ApiError::InvalidParameter("invalid rgb channel".into()))
+            }
+        };
+        let vals: Vec<f64> = parts
+            .iter()
+            .map(|p| chan(p))
+            .collect::<Result<_, ApiError>>()?;
+        if vals.iter().any(|v| !(0.0..=255.0).contains(v)) {
+            return Err(ApiError::InvalidParameter(
+                "rgb channels must be 0-255".into(),
+            ));
+        }
+        (vals[0] as u8, vals[1] as u8, vals[2] as u8)
+    } else if s.starts_with("hsl") {
+        let inner = s[s
+            .find('(')
+            .ok_or_else(|| ApiError::InvalidParameter("invalid hsl()".into()))?
+            + 1
+            ..s.rfind(')')
+                .ok_or_else(|| ApiError::InvalidParameter("invalid hsl()".into()))?]
+            .to_string();
+        let parts: Vec<&str> = inner.split(',').collect();
+        if parts.len() != 3 {
+            return Err(ApiError::InvalidParameter("hsl() needs 3 channels".into()));
+        }
+        let h: f64 = parts[0]
+            .trim()
+            .parse()
+            .map_err(|_| ApiError::InvalidParameter("invalid hue".into()))?;
+        let sat: f64 = parts[1]
+            .trim()
+            .trim_end_matches('%')
+            .parse()
+            .map_err(|_| ApiError::InvalidParameter("invalid saturation".into()))?;
+        let lig: f64 = parts[2]
+            .trim()
+            .trim_end_matches('%')
+            .parse()
+            .map_err(|_| ApiError::InvalidParameter("invalid lightness".into()))?;
+        let (r1, g1, b1) = hsl_to_rgb(h, sat / 100.0, lig / 100.0);
+        (r1, g1, b1)
+    } else {
+        return Err(ApiError::InvalidParameter(
+            "color must be #hex, rgb() or hsl()".into(),
+        ));
+    };
+    let _ = (&mut r, &mut g, &mut b);
+    let (rf, gf, bf) = (r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0);
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let d = max - min;
+    let mut hue = if d == 0.0 {
+        0.0
+    } else if max == rf {
+        (60.0 * ((gf - bf) / d) + 360.0) % 360.0
+    } else if max == gf {
+        60.0 * ((bf - rf) / d) + 2.0 * 60.0
+    } else {
+        60.0 * ((rf - gf) / d) + 4.0 * 60.0
+    };
+    if hue < 0.0 {
+        hue += 360.0;
+    }
+    let sat_hsv = if max == 0.0 { 0.0 } else { d / max };
+    let light2 = (max + min) / 2.0;
+    let sat_hsl2 = if d == 0.0 || light2 == 0.0 || light2 == 1.0 {
+        0.0
+    } else {
+        d / (1.0 - (2.0 * light2 - 1.0).abs())
+    };
+    Ok(json!({
+        "hex": format!("#{r:02x}{g:02x}{b:02x}"),
+        "rgb": {"r": r, "g": g, "b": b},
+        "hsl": {"h": hue.round(), "s": (sat_hsl2 * 100.0).round(), "l": (light2 * 100.0).round()},
+        "hsv": {"h": hue.round(), "s": (sat_hsv * 100.0).round(), "v": (max * 100.0).round()},
+    }))
+}
+
+fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
+    let h = ((h % 360.0) + 360.0) % 360.0;
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = l - c / 2.0;
+    let (r, g, b) = if h < 60.0 {
+        (c, x, 0.0)
+    } else if h < 120.0 {
+        (x, c, 0.0)
+    } else if h < 180.0 {
+        (0.0, c, x)
+    } else if h < 240.0 {
+        (0.0, x, c)
+    } else if h < 300.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    (
+        ((r + m) * 255.0).round() as u8,
+        ((g + m) * 255.0).round() as u8,
+        ((b + m) * 255.0).round() as u8,
+    )
+}
+
+pub fn chmod_data(input: &str) -> Result<Value, ApiError> {
+    let s = input.trim();
+    let mode: u32 = if let Some(stripped) = s.strip_prefix('0') {
+        u32::from_str_radix(stripped, 8)
+            .map_err(|_| ApiError::InvalidParameter("invalid octal mode".into()))?
+    } else if s.bytes().all(|b| b.is_ascii_digit()) && s.len() <= 4 {
+        u32::from_str_radix(s, 8)
+            .map_err(|_| ApiError::InvalidParameter("invalid octal mode".into()))?
+    } else if s.len() == 9 && s.bytes().all(|b| matches!(b, b'r' | b'w' | b'x' | b'-')) {
+        let mut m = 0u32;
+        for (i, b) in s.bytes().enumerate() {
+            if b != b'-' {
+                m |= 1 << (8 - i);
+            }
+        }
+        m
+    } else {
+        return Err(ApiError::InvalidParameter(
+            "mode must be octal (e.g. 755) or 9-char symbolic (rwxr-xr-x)".into(),
+        ));
+    };
+    if mode > 0o7777 {
+        return Err(ApiError::InvalidParameter("mode out of range".into()));
+    }
+    let sym = |shift: u32| -> String {
+        let v = (mode >> shift) & 7;
+        format!(
+            "{}{}{}",
+            if v & 4 != 0 { "r" } else { "-" },
+            if v & 2 != 0 { "w" } else { "-" },
+            if v & 1 != 0 { "x" } else { "-" }
+        )
+    };
+    Ok(json!({
+        "input": s,
+        "octal": format!("{:04o}", mode),
+        "decimal": mode,
+        "symbolic": format!("{}{}{}", sym(6), sym(3), sym(0)),
+        "special": (mode >> 9) & 7,
+        "owner": (mode >> 6) & 7,
+        "group": (mode >> 3) & 7,
+        "others": mode & 7,
+    }))
+}
+
+fn cron_field(spec: &str, min: i64, max: i64) -> Result<Vec<i64>, ApiError> {
+    let mut out = Vec::new();
+    for part in spec.split(',') {
+        let (range, step) = match part.split_once('/') {
+            Some((r, st)) => (
+                r,
+                st.parse::<i64>()
+                    .map_err(|_| ApiError::InvalidParameter("invalid cron step".into()))?,
+            ),
+            None => (part, 1),
+        };
+        if step <= 0 {
+            return Err(ApiError::InvalidParameter(
+                "cron step must be positive".into(),
+            ));
+        }
+        let (lo, hi) = if range == "*" {
+            (min, max)
+        } else if let Some((a, b)) = range.split_once('-') {
+            (
+                a.parse()
+                    .map_err(|_| ApiError::InvalidParameter("invalid cron range".into()))?,
+                b.parse()
+                    .map_err(|_| ApiError::InvalidParameter("invalid cron range".into()))?,
+            )
+        } else {
+            let v: i64 = range
+                .parse()
+                .map_err(|_| ApiError::InvalidParameter("invalid cron value".into()))?;
+            (v, v)
+        };
+        if lo < min || hi > max || lo > hi {
+            return Err(ApiError::InvalidParameter("cron value out of range".into()));
+        }
+        let mut v = lo;
+        while v <= hi {
+            out.push(v);
+            v += step;
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
+}
+
+pub fn cron_next(expr: &str, after_millis: i64, count: usize) -> Result<Value, ApiError> {
+    use chrono::{Datelike, TimeZone, Timelike};
+    let fields: Vec<&str> = expr.split_whitespace().collect();
+    if fields.len() != 5 {
+        return Err(ApiError::InvalidParameter(
+            "cron expression needs 5 fields: minute hour day-of-month month day-of-week".into(),
+        ));
+    }
+    let minutes = cron_field(fields[0], 0, 59)?;
+    let hours = cron_field(fields[1], 0, 23)?;
+    let doms = cron_field(fields[2], 1, 31)?;
+    let months = cron_field(fields[3], 1, 12)?;
+    let mut dows: Vec<i64> = cron_field(fields[4], 0, 7)?
+        .iter()
+        .map(|d| if *d == 7 { 0 } else { *d })
+        .collect();
+    dows.sort_unstable();
+    dows.dedup();
+    let dom_restricted = fields[2] != "*";
+    let dow_restricted = fields[4] != "*";
+    let mut ts = after_millis / 1000 * 1000 + 60_000;
+    let mut results = Vec::new();
+    let mut scanned = 0u64;
+    while results.len() < count && scanned < 5_000_000 {
+        scanned += 1;
+        let dt = chrono::Utc
+            .timestamp_millis_opt(ts)
+            .single()
+            .ok_or_else(|| ApiError::InvalidParameter("timestamp out of range".into()))?;
+        let dom_match = doms.contains(&(dt.day() as i64));
+        let dow_match = dows.contains(&(dt.weekday().num_days_from_sunday() as i64));
+        let day_match = if dom_restricted && dow_restricted {
+            dom_match || dow_match
+        } else {
+            dom_match && dow_match
+        };
+        if minutes.contains(&(dt.minute() as i64))
+            && hours.contains(&(dt.hour() as i64))
+            && months.contains(&(dt.month() as i64))
+            && day_match
+        {
+            results.push(dt.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        }
+        ts += 60_000;
+    }
+    Ok(json!({"expression": expr, "next": results}))
+}
+
+pub fn regex_test(pattern: &str, text: &str) -> Result<Value, ApiError> {
+    let re = regex::Regex::new(pattern)
+        .map_err(|e| ApiError::InvalidParameter(format!("invalid regex: {e}")))?;
+    let matches: Vec<Value> = re
+        .find_iter(text)
+        .map(|m| json!({"start": m.start(), "end": m.end(), "text": m.as_str()}))
+        .collect();
+    Ok(json!({"pattern": pattern, "matches": matches, "count": matches.len()}))
+}
+
+struct Tlv<'a> {
+    tag: u8,
+    content: &'a [u8],
+    total_len: usize,
+}
+
+fn read_tlv(data: &[u8]) -> Result<Tlv<'_>, ApiError> {
+    if data.len() < 2 {
+        return Err(ApiError::InvalidParameter("truncated DER".into()));
+    }
+    let tag = data[0];
+    let first = data[1];
+    let (len, hdr) = if first < 0x80 {
+        (first as usize, 2usize)
+    } else {
+        let n = (first & 0x7f) as usize;
+        if n == 0 || n > 4 || data.len() < 2 + n {
+            return Err(ApiError::InvalidParameter("invalid DER length".into()));
+        }
+        let mut l = 0usize;
+        for &b in &data[2..2 + n] {
+            l = (l << 8) | b as usize;
+        }
+        (l, 2 + n)
+    };
+    if data.len() < hdr + len {
+        return Err(ApiError::InvalidParameter("truncated DER content".into()));
+    }
+    Ok(Tlv {
+        tag,
+        content: &data[hdr..hdr + len],
+        total_len: hdr + len,
+    })
+}
+
+fn der_children(content: &[u8]) -> Result<Vec<Tlv<'_>>, ApiError> {
+    let mut out = Vec::new();
+    let mut rest = content;
+    while !rest.is_empty() {
+        let t = read_tlv(rest)?;
+        rest = &rest[t.total_len..];
+        out.push(t);
+    }
+    Ok(out)
+}
+
+fn der_oid_name(content: &[u8]) -> String {
+    if content.is_empty() {
+        return String::new();
+    }
+    let mut parts = vec![(content[0] / 40).to_string(), (content[0] % 40).to_string()];
+    let mut val: u64 = 0;
+    for &b in &content[1..] {
+        val = (val << 7) | (b & 0x7f) as u64;
+        if b & 0x80 == 0 {
+            parts.push(val.to_string());
+            val = 0;
+        }
+    }
+    parts.join(".")
+}
+
+fn der_name_string(name_content: &[u8]) -> String {
+    fn attr_name(oid: &str) -> &str {
+        match oid {
+            "2.5.4.3" => "CN",
+            "2.5.4.6" => "C",
+            "2.5.4.7" => "L",
+            "2.5.4.8" => "ST",
+            "2.5.4.10" => "O",
+            "2.5.4.11" => "OU",
+            _ => "attr",
+        }
+    }
+    fn walk(content: &[u8], out: &mut Vec<String>, attrs: &mut Vec<(String, String)>) {
+        if let Ok(children) = der_children(content) {
+            for ch in &children {
+                if ch.tag == 0x31 {
+                    if let Ok(pairs) = der_children(ch.content) {
+                        for pair in &pairs {
+                            if pair.tag == 0x30 {
+                                if let Ok(kv) = der_children(pair.content) {
+                                    if kv.len() >= 2 && kv[0].tag == 0x06 {
+                                        let oid = der_oid_name(kv[0].content);
+                                        let val = String::from_utf8_lossy(kv[1].content)
+                                            .trim()
+                                            .to_string();
+                                        attrs.push((attr_name(&oid).to_string(), val));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if ch.tag == 0x30 {
+                    walk(ch.content, out, attrs);
+                } else if matches!(ch.tag, 0x0c | 0x13 | 0x16 | 0x14 | 0x1e) {
+                    out.push(String::from_utf8_lossy(ch.content).trim().to_string());
+                }
+            }
+        }
+    }
+    let mut vals = Vec::new();
+    let mut attrs: Vec<(String, String)> = Vec::new();
+    walk(name_content, &mut vals, &mut attrs);
+    if !attrs.is_empty() {
+        attrs
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        vals.join(", ")
+    }
+}
+
+fn der_time(tag: u8, content: &[u8]) -> String {
+    let s = String::from_utf8_lossy(content).to_string();
+    if tag == 0x17 && s.len() >= 10 {
+        // UTCTime YYMMDDHHMMSSZ -> 20YY-...
+        format!(
+            "20{}-{}-{}T{}:{}:{}Z",
+            &s[0..2],
+            &s[2..4],
+            &s[4..6],
+            &s[6..8],
+            &s[8..10],
+            if s.len() >= 12 { &s[10..12] } else { "00" }
+        )
+    } else {
+        s
+    }
+}
+
+pub fn certificate_info(pem: &str) -> Result<Value, ApiError> {
+    let b64: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+    let der = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64.trim())
+        .map_err(|_| ApiError::InvalidParameter("invalid PEM base64".into()))?;
+    let outer = read_tlv(&der)?;
+    if outer.tag != 0x30 {
+        return Err(ApiError::InvalidParameter(
+            "certificate must be a DER SEQUENCE".into(),
+        ));
+    }
+    let outer_children = der_children(outer.content)?;
+    let tbs = outer_children
+        .first()
+        .ok_or_else(|| ApiError::InvalidParameter("missing tbsCertificate".into()))?;
+    let mut fields = der_children(tbs.content)?;
+    let mut version = 1u32;
+    if !fields.is_empty() && fields[0].tag == 0xa0 {
+        if let Ok(vc) = der_children(fields[0].content) {
+            if let Some(v) = vc.first() {
+                if !v.content.is_empty() {
+                    version = v.content[v.content.len() - 1] as u32 + 1;
+                }
+            }
+        }
+        fields.remove(0);
+    }
+    if fields.len() < 6 {
+        return Err(ApiError::InvalidParameter(
+            "tbsCertificate has too few fields".into(),
+        ));
+    }
+    let serial = fields[0]
+        .content
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let sig_alg = der_children(fields[1].content)
+        .ok()
+        .and_then(|c| c.first().map(|o| der_oid_name(o.content)))
+        .unwrap_or_default();
+    let issuer = der_name_string(fields[2].content);
+    let validity = der_children(fields[3].content)
+        .map_err(|_| ApiError::InvalidParameter("invalid validity".into()))?;
+    let (not_before, not_after) = if validity.len() >= 2 {
+        (
+            der_time(validity[0].tag, validity[0].content),
+            der_time(validity[1].tag, validity[1].content),
+        )
+    } else {
+        (String::new(), String::new())
+    };
+    let subject = der_name_string(fields[4].content);
+    Ok(json!({
+        "version": version,
+        "serial": serial,
+        "signature_algorithm_oid": sig_alg,
+        "issuer": issuer,
+        "subject": subject,
+        "self_signed": issuer == subject && !issuer.is_empty(),
+        "not_before": not_before,
+        "not_after": not_after,
+        "der_bytes": der.len(),
+    }))
+}
+
+pub fn sql_format(sql: &str) -> Result<Value, ApiError> {
+    const KEYWORDS: &[&str] = &[
+        "SELECT", "FROM", "WHERE", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "JOIN",
+        "LEFT", "RIGHT", "INNER", "OUTER", "FULL", "CROSS", "ON", "GROUP", "BY", "ORDER", "LIMIT",
+        "OFFSET", "HAVING", "UNION", "ALL", "DISTINCT", "AS", "AND", "OR", "NOT", "NULL", "CASE",
+        "WHEN", "THEN", "ELSE", "END", "CREATE", "TABLE", "PRIMARY", "KEY", "IN", "IS", "BETWEEN",
+        "LIKE", "EXISTS", "ASC", "DESC",
+    ];
+    const NEWLINE_BEFORE: &[&str] = &[
+        "FROM", "WHERE", "GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET", "VALUES", "SET", "UNION",
+    ];
+    if sql.trim().is_empty() {
+        return Err(ApiError::InvalidParameter("empty SQL".into()));
+    }
+    #[derive(Clone, PartialEq)]
+    enum Tok {
+        Word(String),
+        Str(String),
+        Sym(char),
+        Num(String),
+    }
+    let chars: Vec<char> = sql.chars().collect();
+    let mut toks: Vec<Tok> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() {
+            i += 1;
+        } else if c == '\'' || c == '"' {
+            let quote = c;
+            let mut s = String::new();
+            s.push(c);
+            i += 1;
+            while i < chars.len() {
+                s.push(chars[i]);
+                if chars[i] == quote {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            toks.push(Tok::Str(s));
+        } else if c.is_ascii_alphanumeric() || c == '_' || c == '.' {
+            let mut s = String::new();
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '_' | '.'))
+            {
+                s.push(chars[i]);
+                i += 1;
+            }
+            if s.chars().all(|ch| ch.is_ascii_digit() || ch == '.') {
+                toks.push(Tok::Num(s));
+            } else {
+                toks.push(Tok::Word(s));
+            }
+        } else {
+            toks.push(Tok::Sym(c));
+            i += 1;
+        }
+    }
+    let mut out = String::new();
+    for (idx, tok) in toks.iter().enumerate() {
+        let word_upper = match tok {
+            Tok::Word(w) => w.to_uppercase(),
+            _ => String::new(),
+        };
+        let is_kw = KEYWORDS.contains(&word_upper.as_str());
+        let display = if is_kw {
+            word_upper.clone()
+        } else {
+            match tok {
+                Tok::Word(w) => w.clone(),
+                Tok::Str(s) => s.clone(),
+                Tok::Num(n) => n.clone(),
+                Tok::Sym(c) => c.to_string(),
+            }
+        };
+        if idx > 0 {
+            let newline_kw = is_kw
+                && (NEWLINE_BEFORE.contains(&word_upper.as_str())
+                    || word_upper == "JOIN"
+                    || word_upper.ends_with("JOIN"));
+            let no_space = matches!(tok, Tok::Sym(',' | ')' | '.' | ';'))
+                || matches!(toks.get(idx - 1), Some(Tok::Sym('(' | '.')));
+            if newline_kw {
+                out.push('\n');
+            } else if !no_space && !out.ends_with('\n') && !out.ends_with(' ') {
+                out.push(' ');
+            }
+        }
+        out.push_str(&display);
+        if tok == &Tok::Sym(';') {
+            out.push('\n');
+        }
+    }
+    Ok(json!({"formatted": out.trim()}))
+}
+
 pub fn echo_data(body: &str, headers: &Headers) -> Result<Value, ApiError> {
     let content_type = headers
         .get("Content-Type")
@@ -758,6 +1481,61 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert!(fingerprint_data(b"abc", "md5").is_err());
+    }
+
+    #[test]
+    fn cidr_semver_color_chmod_cron_regex() {
+        let c = cidr_data("192.168.1.0/24").unwrap();
+        assert_eq!(c["broadcast"], "192.168.1.255");
+        assert_eq!(c["usable_hosts"], 254);
+        assert_eq!(c["first_usable"], "192.168.1.1");
+        assert!(cidr_data("999.0.0.0/24").is_err());
+
+        assert_eq!(semver_compare("1.2.3", "1.2.4").unwrap()["comparison"], -1);
+        assert_eq!(semver_compare("v1.0.0", "1.0.0").unwrap()["comparison"], 0);
+        assert_eq!(
+            semver_compare("1.0.0-alpha", "1.0.0").unwrap()["comparison"],
+            -1
+        );
+        assert!(semver_compare("1.2", "1.0.0").is_err());
+
+        let col = color_convert("#ff0000").unwrap();
+        assert_eq!(col["rgb"]["r"], 255);
+        assert_eq!(col["hsl"]["h"].as_f64().unwrap(), 0.0);
+        assert_eq!(col["hsv"]["v"].as_f64().unwrap(), 100.0);
+        let col2 = color_convert("hsl(120, 100%, 50%)").unwrap();
+        assert_eq!(col2["hex"], "#00ff00");
+
+        let ch = chmod_data("755").unwrap();
+        assert_eq!(ch["symbolic"], "rwxr-xr-x");
+        assert_eq!(chmod_data("rwxr-xr-x").unwrap()["octal"], "0755");
+        assert!(chmod_data("999").is_err());
+
+        let cron = cron_next("*/15 * * * *", 1_767_225_600_000i64, 2).unwrap();
+        assert_eq!(cron["next"].as_array().unwrap().len(), 2);
+        assert!(
+            cron["next"][0].as_str().unwrap().ends_with(":15:00Z")
+                || cron["next"][0].as_str().unwrap().contains("T00:15")
+        );
+
+        let rx = regex_test(r"\d+", "a12 b3").unwrap();
+        assert_eq!(rx["count"], 2);
+        assert!(regex_test("(", "x").is_err());
+    }
+
+    #[test]
+    fn certificate_and_sql() {
+        let pem = include_str!("../../tests/fixtures/test-cert.pem");
+        let info = certificate_info(pem).unwrap();
+        assert_eq!(info["subject"], "CN=test.example, O=Edge");
+        assert_eq!(info["self_signed"], true);
+        assert!(!info["serial"].as_str().unwrap().is_empty());
+        assert!(certificate_info("not a pem").is_err());
+
+        let f = sql_format("select id from users where age > 3").unwrap();
+        let s = f["formatted"].as_str().unwrap();
+        assert!(s.starts_with("SELECT id\nFROM users\nWHERE"));
+        assert!(sql_format("  ").is_err());
     }
 
     #[test]

@@ -81,6 +81,24 @@ test("analysis tools: equation solver, log analyzer, CSV sums, binary inspector"
   await expect(page.locator("#output")).toContainText("ELF");
 });
 
+test("rust utilities: CIDR, semver, SQL formatter, and worker-served Swagger UI", async ({ page }) => {
+  await page.goto("/tools?tool=cidr");
+  await page.locator("#input").fill("192.168.1.0/24");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText('"broadcast": "192.168.1.255"');
+
+  await page.goto("/tools?tool=sql-format");
+  await page.locator("#input").fill("select id from users where age > 3");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText("FROM users");
+
+  const res = await page.request.get("/swagger");
+  expect(res.status()).toBe(200);
+  expect(await res.text()).toContain("swagger-ui-bundle");
+  const spec = await page.request.get("/openapi.json");
+  expect(((await spec.json()).servers[0].url)).toBe("/");
+});
+
 test("paste viewer renders Markdown with syntax highlighting and blocks raw HTML", async ({ page, request }) => {
   const create = await request.post("http://localhost:18788/api/v1/paste", {
     data: {
