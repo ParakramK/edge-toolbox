@@ -381,6 +381,272 @@ fn otp_data_at(secret: Option<&str>, now_ms: u128) -> Result<Value, ApiError> {
     }))
 }
 
+pub async fn read_bytes(req: &mut worker::Request, limit: usize) -> Result<Vec<u8>, ApiError> {
+    if let Some(len) = req.headers().get("Content-Length").ok().flatten() {
+        if len.parse::<usize>().unwrap_or(usize::MAX) > limit {
+            return Err(ApiError::PayloadTooLarge);
+        }
+    }
+    let bytes = req
+        .bytes()
+        .await
+        .map_err(|_| ApiError::InvalidParameter("could not read body".into()))?;
+    if bytes.len() > limit {
+        return Err(ApiError::PayloadTooLarge);
+    }
+    Ok(bytes.to_vec())
+}
+
+pub fn fingerprint_data(bytes: &[u8], algorithm: &str) -> Result<Value, ApiError> {
+    use sha2::Digest;
+    let hex = |d: Vec<u8>| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let (name, digest) = match algorithm {
+        "sha256" => ("SHA-256", hex(sha2::Sha256::digest(bytes).to_vec())),
+        "sha512" => ("SHA-512", hex(sha2::Sha512::digest(bytes).to_vec())),
+        _ => {
+            return Err(ApiError::InvalidParameter(
+                "algorithm must be sha256 or sha512".into(),
+            ))
+        }
+    };
+    Ok(json!({"algorithm": name, "hex": digest, "size": bytes.len()}))
+}
+
+pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let normalized = text.replace("\r\n", "\n");
+    let mut chars = normalized.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    field.push('"');
+                    chars.next();
+                } else {
+                    quoted = false;
+                }
+            } else {
+                field.push(c);
+            }
+        } else if c == '"' {
+            quoted = true;
+        } else if c == ',' {
+            row.push(std::mem::take(&mut field));
+        } else if c == '\n' {
+            row.push(std::mem::take(&mut field));
+            rows.push(std::mem::take(&mut row));
+        } else {
+            field.push(c);
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows.into_iter()
+        .filter(|r| r.iter().any(|c| !c.is_empty()))
+        .collect()
+}
+
+fn csv_escape(c: &str) -> String {
+    if c.contains([',', '"', '\n']) {
+        format!("\"{}\"", c.replace('"', "\"\""))
+    } else {
+        c.to_string()
+    }
+}
+
+pub fn csv_process(text: &str, filter: Option<&str>) -> Result<Value, ApiError> {
+    let rows = parse_csv(text);
+    if rows.is_empty() {
+        return Err(ApiError::InvalidParameter("no CSV rows".into()));
+    }
+    let (header, data): (Vec<String>, Vec<Vec<String>>) = if rows.len() > 1 {
+        (rows[0].clone(), rows[1..].to_vec())
+    } else {
+        (Vec::new(), rows.clone())
+    };
+    let width = if !header.is_empty() {
+        header.len()
+    } else {
+        data.first().map(|r| r.len()).unwrap_or(0)
+    };
+    let needle = filter.unwrap_or("").trim().to_lowercase();
+    let kept: Vec<Vec<String>> = data
+        .iter()
+        .filter(|r| needle.is_empty() || r.iter().any(|c| c.to_lowercase().contains(&needle)))
+        .cloned()
+        .collect();
+    let mut sums = Vec::new();
+    for ci in 0..width {
+        let mut sum = 0.0f64;
+        let mut any = false;
+        for r in &kept {
+            if let Some(cell) = r.get(ci) {
+                if !cell.trim().is_empty() {
+                    if let Ok(n) = cell.trim().parse::<f64>() {
+                        sum += n;
+                        any = true;
+                    }
+                }
+            }
+        }
+        if any {
+            let label = header
+                .get(ci)
+                .cloned()
+                .unwrap_or_else(|| format!("col{}", ci + 1));
+            sums.push(json!({"column": label, "sum": sum}));
+        }
+    }
+    let mut out_rows: Vec<String> = Vec::new();
+    if !header.is_empty() {
+        out_rows.push(
+            header
+                .iter()
+                .map(|c| csv_escape(c))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+    }
+    for r in &kept {
+        out_rows.push(
+            r.iter()
+                .map(|c| csv_escape(c))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+    }
+    Ok(
+        json!({"rows": data.len(), "kept": kept.len(), "columns": width, "sums": sums, "csv": out_rows.join("\n")}),
+    )
+}
+
+fn normalize_log_line(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_ascii_digit() {
+            while matches!(chars.peek(), Some(d) if d.is_ascii_digit() || *d == ':' || *d == '.' || *d == '-')
+            {
+                chars.next();
+            }
+            out.push_str("<n>");
+        } else {
+            out.push(c);
+        }
+    }
+    out.chars().take(160).collect()
+}
+
+pub fn log_analyze(text: &str) -> Result<Value, ApiError> {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+    if lines.is_empty() {
+        return Err(ApiError::InvalidParameter("no log lines".into()));
+    }
+    let mut levels = serde_json::Map::new();
+    let mut messages: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+    let mut errors: Vec<String> = Vec::new();
+    for line in &lines {
+        let upper = line.to_uppercase();
+        let level = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"]
+            .iter()
+            .find(|l| upper.contains(**l))
+            .copied()
+            .unwrap_or("UNKNOWN");
+        *levels.entry(level.to_string()).or_insert(json!(0)) =
+            json!(levels.get(level).and_then(Value::as_u64).unwrap_or(0) + 1);
+        *messages.entry(normalize_log_line(line)).or_insert(0) += 1;
+        if (level == "ERROR" || level == "FATAL") && errors.len() < 20 {
+            errors.push(line.to_string());
+        }
+    }
+    let mut top: Vec<(String, u64)> = messages.into_iter().collect();
+    top.sort_by_key(|x| std::cmp::Reverse(x.1));
+    Ok(json!({
+        "lines": lines.len(),
+        "levels": levels,
+        "top_messages": top.iter().take(10).map(|(m, c)| json!({"count": c, "message": m})).collect::<Vec<_>>(),
+        "errors": errors,
+    }))
+}
+
+#[derive(Clone, Copy)]
+struct Cplx {
+    re: f64,
+    im: f64,
+}
+
+fn c_eval(coeffs: &[f64], x: Cplx) -> Cplx {
+    coeffs
+        .iter()
+        .fold(Cplx { re: 0.0, im: 0.0 }, |acc, &c| Cplx {
+            re: acc.re * x.re - acc.im * x.im + c,
+            im: acc.re * x.im + acc.im * x.re,
+        })
+}
+
+pub fn equation_solve(coeffs_in: &[f64]) -> Result<Value, ApiError> {
+    if coeffs_in.len() < 2 || coeffs_in.len() > 11 || coeffs_in.iter().any(|c| !c.is_finite()) {
+        return Err(ApiError::InvalidParameter(
+            "coefficients must be 2..=11 finite numbers, highest degree first".into(),
+        ));
+    }
+    let mut coeffs = coeffs_in.to_vec();
+    while coeffs.len() > 1 && coeffs[0] == 0.0 {
+        coeffs.remove(0);
+    }
+    if coeffs.len() < 2 {
+        return Err(ApiError::InvalidParameter(
+            "leading coefficients must not all be zero".into(),
+        ));
+    }
+    let degree = coeffs.len() - 1;
+    if degree == 1 {
+        let root = -coeffs[1] / coeffs[0];
+        return Ok(json!({"degree": 1, "roots": [{"real": root, "imaginary": 0.0}]}));
+    }
+    let mut roots: Vec<Cplx> = (0..degree)
+        .map(|i| {
+            let ang = 2.0 * std::f64::consts::PI * i as f64 / degree as f64 + 0.4;
+            Cplx {
+                re: ang.cos(),
+                im: ang.sin(),
+            }
+        })
+        .collect();
+    for _ in 0..200 {
+        for i in 0..degree {
+            let mut denom = Cplx { re: 1.0, im: 1.0 };
+            for j in 0..degree {
+                if j == i {
+                    continue;
+                }
+                let dr = roots[i].re - roots[j].re;
+                let di = roots[i].im - roots[j].im;
+                denom = Cplx {
+                    re: denom.re * dr - denom.im * di,
+                    im: denom.re * di + denom.im * dr,
+                };
+            }
+            let p = c_eval(&coeffs, roots[i]);
+            let det = denom.re * denom.re + denom.im * denom.im;
+            if det == 0.0 {
+                continue;
+            }
+            roots[i].re -= (p.re * denom.re + p.im * denom.im) / det;
+            roots[i].im -= (p.im * denom.re - p.re * denom.im) / det;
+        }
+    }
+    Ok(json!({
+        "degree": degree,
+        "roots": roots.iter().map(|r| json!({"real": r.re, "imaginary": r.im})).collect::<Vec<_>>(),
+    }))
+}
+
 pub fn echo_data(body: &str, headers: &Headers) -> Result<Value, ApiError> {
     let content_type = headers
         .get("Content-Type")
@@ -461,6 +727,37 @@ mod tests {
         assert!(otp_data_at(Some("not-base32!"), 0).is_err());
         let g = otp_data_at(None, 0).unwrap();
         assert_eq!(g["secret"].as_str().unwrap().len(), 32);
+    }
+
+    #[test]
+    fn solver_csv_log_fingerprint() {
+        let v = equation_solve(&[1.0, -3.0, 2.0]).unwrap();
+        let mut reals: Vec<f64> = v["roots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["real"].as_f64().unwrap() * 1000.0).round() / 1000.0)
+            .collect();
+        reals.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(reals, vec![1.0, 2.0]);
+        assert!(equation_solve(&[1.0]).is_err());
+
+        let c = csv_process("name,score\na,3\nb,4", None).unwrap();
+        assert_eq!(c["sums"][0]["column"], "score");
+        assert_eq!(c["sums"][0]["sum"], 7.0);
+        assert_eq!(c["kept"], 2);
+
+        let l = log_analyze("2026-01-01 INFO ok\n2026-01-01 ERROR bad 42\n2026-01-01 ERROR bad 43")
+            .unwrap();
+        assert_eq!(l["levels"]["ERROR"], 2);
+        assert_eq!(l["errors"].as_array().unwrap().len(), 2);
+
+        let f = fingerprint_data(b"abc", "sha256").unwrap();
+        assert_eq!(
+            f["hex"],
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert!(fingerprint_data(b"abc", "md5").is_err());
     }
 
     #[test]

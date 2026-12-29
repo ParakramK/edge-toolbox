@@ -7,7 +7,7 @@ const groups: [string, [string, string][]][] = [
   ["Hashing", [["sha256", "SHA-256"], ["sha512", "SHA-512"], ["md5", "MD5 (checksum only, not secure)"]]],
   ["Generators", [["uuid", "UUID (API)"], ["ulid", "ULID"], ["password", "Password (API)"], ["random", "Random number (API)"], ["otp", "OTP / TOTP"]]],
   ["Web", [["jwt-decode", "JWT decode (no signature verification)"], ["user-agent", "User-Agent parser"], ["http-status", "HTTP status lookup (API)"]]],
-  ["Analysis", [["binary-inspect", "Binary inspector (file or hex text)"], ["fingerprint", "File fingerprint (SHA-256/SHA-512/MD5)"], ["log-analyze", "Log analyzer"], ["csv-process", "CSV processor (filter + column sums)"], ["equation-solve", "Equation solver (polynomial coefficients)"]]],
+  ["Analysis", [["binary-inspect", "Binary inspector (file or hex text)"], ["fingerprint", "File fingerprint (browser; API: sha256/sha512)"], ["log-analyze", "Log analyzer"], ["csv-process", "CSV processor (filter + column sums)"], ["equation-solve", "Equation solver (polynomial coefficients)"]]],
 ];
 ---
 <Base title="Developer tools" description="JSON, YAML, TOML, encoding, hashing, generator and web utilities that run in your browser.">
@@ -167,6 +167,13 @@ const groups: [string, [string, string][]][] = [
     return `secret: ${secret}\ncode: ${String(code).padStart(6, "0")}\nvalid for: ${30 - (Math.floor(Date.now() / 1000) % 30)}s`;
   }
 
+  async function apiPost(path: string, body: string): Promise<string> {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error?.message ?? `HTTP ${res.status}`);
+    return JSON.stringify(j.data, null, 2);
+  }
+
   async function apiText(path: string): Promise<string> {
     const res = await fetch(path);
     const j = await res.json();
@@ -258,111 +265,6 @@ const groups: [string, [string, string][]][] = [
     ].join("\n");
   }
 
-  function analyzeLog(text: string): string {
-    const lines = text.split(/\r?\n/).filter((l) => l.length);
-    if (!lines.length) throw new Error("no log lines");
-    const levels: Record<string, number> = {};
-    const messages = new Map<string, number>();
-    const errors: string[] = [];
-    const stamps: number[] = [];
-    for (const line of lines) {
-      const lvl = line.match(/\b(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\b/i)?.[1]?.toUpperCase() ?? "UNKNOWN";
-      levels[lvl] = (levels[lvl] ?? 0) + 1;
-      const ts = line.match(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/)?.[0];
-      if (ts) stamps.push(Date.parse(ts.replace(" ", "T")));
-      const norm = line.replace(/\d{4}-\d{2}-\d{2}[T ][\d:.]+/g, "<ts>").replace(/\b[0-9a-f]{8,}\b/gi, "<id>").replace(/\d+/g, "<n>").slice(0, 160);
-      messages.set(norm, (messages.get(norm) ?? 0) + 1);
-      if ((lvl === "ERROR" || lvl === "FATAL") && errors.length < 20) errors.push(line);
-    }
-    const top = [...messages.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-    const valid = stamps.filter((x) => !Number.isNaN(x));
-    return [
-      `lines: ${lines.length}`,
-      `levels: ${Object.entries(levels).map(([k, v]) => `${k}=${v}`).join(", ")}`,
-      valid.length ? `time range: ${new Date(Math.min(...valid)).toISOString()} .. ${new Date(Math.max(...valid)).toISOString()}` : "time range: none parsed",
-      "", "top messages (normalized):",
-      ...top.map(([m, c]) => `${c}  ${m}`),
-      "", `error lines (first ${errors.length}):`, ...errors,
-    ].join("\n");
-  }
-
-  function parseCsv(text: string): string[][] {
-    const rows: string[][] = [];
-    let row: string[] = [], field = "", quoted = false;
-    const src = text.replace(/\r\n/g, "\n");
-    for (let i = 0; i < src.length; i++) {
-      const c = src[i];
-      if (quoted) {
-        if (c === '"') { if (src[i + 1] === '"') { field += '"'; i++; } else quoted = false; }
-        else field += c;
-      } else if (c === '"') quoted = true;
-      else if (c === ",") { row.push(field); field = ""; }
-      else if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
-      else field += c;
-    }
-    if (field.length || row.length) { row.push(field); rows.push(row); }
-    return rows.filter((r) => r.some((c) => c !== ""));
-  }
-
-  function csvProcess(text: string): string {
-    const rows = parseCsv(text);
-    if (!rows.length) throw new Error("no CSV rows");
-    const [header, ...data] = rows.length > 1 ? rows : [[], ...rows];
-    const filter = input2.value.trim().toLowerCase();
-    const kept = filter ? data.filter((r) => r.some((c) => c.toLowerCase().includes(filter))) : data;
-    const sums = (header.length ? header : data[0]?.map((_, i) => `col${i + 1}`) ?? []).map((h, ci) => {
-      const nums = kept.map((r) => (r[ci]?.trim() === "" ? NaN : Number(r[ci]))).filter((n) => Number.isFinite(n));
-      return nums.length ? `${h}=${nums.reduce((a, b) => a + b, 0)}` : null;
-    }).filter(Boolean);
-    const esc = (c: string) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c);
-    return [
-      `rows: ${data.length} (kept: ${kept.length})`,
-      `columns: ${(header.length ? header : data[0]).length}`,
-      `numeric column sums: ${sums.length ? sums.join(", ") : "none"}`,
-      "", "filtered CSV:",
-      ...(header.length ? [header.map(esc).join(",")] : []),
-      ...kept.map((r) => r.map(esc).join(",")),
-    ].join("\n");
-  }
-
-  function solvePolynomial(inputText: string): string {
-    const coeffs = (inputText || input.value).split(/[,\s]+/).filter(Boolean).map(Number);
-    if (coeffs.length < 2 || coeffs.some((c) => !Number.isFinite(c))) throw new Error("enter at least 2 numeric coefficients, highest degree first, e.g. 1,-3,2");
-    while (coeffs.length > 1 && coeffs[0] === 0) coeffs.shift();
-    const degree = coeffs.length - 1;
-    if (degree === 1) {
-      const [a, b] = coeffs;
-      return `degree 1: x = ${-b / a}`;
-    }
-    // Durand-Kerner for real/complex roots, reported with tolerance split.
-    const roots: { re: number; im: number }[] = Array.from({ length: degree }, (_, i) => {
-      const ang = (2 * Math.PI * i) / degree + 0.4;
-      return { re: Math.cos(ang), im: Math.sin(ang) };
-    });
-    const evalC = (x: { re: number; im: number }) => coeffs.reduce((acc, c) => ({ re: acc.re * x.re - acc.im * x.im + c, im: acc.re * x.im + acc.im * x.re }), { re: 0, im: 0 });
-    for (let iter = 0; iter < 200; iter++) {
-      for (let i = 0; i < degree; i++) {
-        let denom = { re: 1, im: 1 };
-        for (let j = 0; j < degree; j++) {
-          if (j === i) continue;
-          const dr = roots[i].re - roots[j].re, di = roots[i].im - roots[j].im;
-          const nr = denom.re * dr - denom.im * di, ni = denom.re * di + denom.im * dr;
-          denom = { re: nr, im: ni };
-        }
-        const p = evalC(roots[i]);
-        const det = denom.re * denom.re + denom.im * denom.im;
-        if (det === 0) continue;
-        roots[i].re -= (p.re * denom.re + p.im * denom.im) / det;
-        roots[i].im -= (p.im * denom.re - p.re * denom.im) / det;
-      }
-    }
-    const fmt = (r: { re: number; im: number }) => {
-      const re = Math.abs(r.re) < 1e-9 ? 0 : r.re;
-      return Math.abs(r.im) < 1e-7 ? `${re.toPrecision(12)}` : `${re.toPrecision(12)} ${r.im >= 0 ? "+" : "-"} ${Math.abs(r.im).toPrecision(12)}i`;
-    };
-    return `degree ${degree} roots:\n` + roots.map((r, i) => `x${i + 1} = ${fmt(r)}`).join("\n");
-  }
-
   async function run(): Promise<string> {
     const s = input.value;
     switch (tool.value) {
@@ -405,9 +307,9 @@ const groups: [string, [string, string][]][] = [
       case "http-status": return apiText(`/api/v1/http-status?code=${encodeURIComponent(s.trim())}`);
       case "binary-inspect": return binaryInspect();
       case "fingerprint": return fingerprint();
-      case "log-analyze": return analyzeLog(await textInput());
-      case "csv-process": return csvProcess(await textInput());
-      case "equation-solve": return solvePolynomial(input2.value.trim() || s);
+      case "log-analyze": return apiPost("/api/v1/log-analyze", await textInput());
+      case "csv-process": return apiPost(`/api/v1/csv-process?filter=${encodeURIComponent(input2.value.trim())}`, await textInput());
+      case "equation-solve": return apiPost("/api/v1/equation-solve", JSON.stringify({ coefficients: (input2.value.trim() || s).split(/[,\s]+/).filter(Boolean).map(Number) }));
       default: throw new Error("unknown tool");
     }
   }

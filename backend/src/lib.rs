@@ -177,6 +177,10 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     const POST_ROUTES: &[&str] = &[
         "/api/v1/echo",
         "/api/v1/json",
+        "/api/v1/equation-solve",
+        "/api/v1/log-analyze",
+        "/api/v1/csv-process",
+        "/api/v1/fingerprint",
         "/api/v1/base64",
         "/api/v1/url-encode",
         "/api/v1/url-decode",
@@ -379,6 +383,36 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
             Ok(serde_json::from_str::<Value>(&body)
                 .map_err(|_| ApiError::InvalidParameter("malformed JSON".into()))?)
+        }
+        ("/api/v1/equation-solve", Method::Post) => {
+            let mut req = req;
+            let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
+            let parsed: Value = serde_json::from_str(&body)
+                .map_err(|_| ApiError::InvalidParameter("coefficients must be a JSON array".into()))?;
+            let coeffs = parsed
+                .get("coefficients")
+                .unwrap_or(&parsed)
+                .as_array()
+                .ok_or_else(|| ApiError::InvalidParameter("coefficients must be a JSON array".into()))?
+                .iter()
+                .map(|v| v.as_f64().ok_or_else(|| ApiError::InvalidParameter("coefficients must be numbers".into())))
+                .collect::<Result<Vec<f64>, _>>()?;
+            developer::equation_solve(&coeffs)
+        }
+        ("/api/v1/log-analyze", Method::Post) => {
+            let mut req = req;
+            let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
+            developer::log_analyze(&body)
+        }
+        ("/api/v1/csv-process", Method::Post) => {
+            let mut req = req;
+            let body = developer::read_body(&mut req, developer::MAX_BODY_BYTES).await?;
+            developer::csv_process(&body, q("filter").as_deref())
+        }
+        ("/api/v1/fingerprint", Method::Post) => {
+            let mut req = req;
+            let bytes = developer::read_bytes(&mut req, developer::MAX_BODY_BYTES).await?;
+            developer::fingerprint_data(&bytes, q("algorithm").as_deref().unwrap_or("sha256"))
         }
         ("/api/v1/base64", Method::Post) => {
             let mut req = req;

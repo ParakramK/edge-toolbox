@@ -57,21 +57,23 @@ test("analysis tools: equation solver, log analyzer, CSV sums, binary inspector"
   await page.goto("/tools?tool=equation-solve");
   await page.locator("#input").fill("1,-3,2");
   await page.getByRole("button", { name: "Run" }).click();
-  await expect(page.locator("#output")).toContainText("x1 =");
+  await expect(page.locator("#output")).toContainText('"degree": 2');
   const out = await page.locator("#output").textContent();
-  expect(out).toMatch(/1(\.00000000000)?/);
-  expect(out).toMatch(/2(\.00000000000)?/);
+  const data = JSON.parse(out);
+  const reals = data.roots.map((r) => r.real).sort((a, b) => a - b);
+  expect(Math.abs(reals[0] - 1)).toBeLessThan(1e-6);
+  expect(Math.abs(reals[1] - 2)).toBeLessThan(1e-6);
 
   await page.goto("/tools?tool=log-analyze");
   await page.locator("#input").fill("2026-01-01T00:00:00 INFO started\n2026-01-01T00:00:01 ERROR failed 42\n2026-01-01T00:00:02 ERROR failed 43");
   await page.getByRole("button", { name: "Run" }).click();
-  await expect(page.locator("#output")).toContainText("lines: 3");
-  await expect(page.locator("#output")).toContainText("ERROR=2");
+  await expect(page.locator("#output")).toContainText('"lines": 3');
+  await expect(page.locator("#output")).toContainText('"ERROR": 2');
 
   await page.goto("/tools?tool=csv-process");
   await page.locator("#input").fill("name,score\na,3\nb,4");
   await page.getByRole("button", { name: "Run" }).click();
-  await expect(page.locator("#output")).toContainText("score=7");
+  await expect(page.locator("#output")).toContainText('"sum": 7');
 
   await page.goto("/tools?tool=binary-inspect");
   await page.locator("#input").fill("7f454c46020001000000000000000000");

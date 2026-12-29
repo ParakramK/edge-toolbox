@@ -794,6 +794,82 @@
           }
         }
       }
+    },
+    "/api/v1/equation-solve": {
+      "post": {
+        "summary": "Solve a polynomial from coefficients",
+        "tags": [
+          "Analysis"
+        ],
+        "responses": {
+          "200": {
+            "description": "Roots as real/imaginary pairs"
+          }
+        }
+      }
+    },
+    "/api/v1/log-analyze": {
+      "post": {
+        "summary": "Analyze log text (levels, top messages, errors)",
+        "tags": [
+          "Analysis"
+        ],
+        "responses": {
+          "200": {
+            "description": "Log statistics"
+          }
+        }
+      }
+    },
+    "/api/v1/csv-process": {
+      "post": {
+        "summary": "Process CSV text (filter and numeric column sums)",
+        "tags": [
+          "Analysis"
+        ],
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Substring filter (default: none)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV statistics and filtered CSV"
+          }
+        }
+      }
+    },
+    "/api/v1/fingerprint": {
+      "post": {
+        "summary": "SHA-256/SHA-512 fingerprint of the request body (max 64 KiB)",
+        "tags": [
+          "Analysis"
+        ],
+        "parameters": [
+          {
+            "name": "algorithm",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sha256",
+                "sha512"
+              ]
+            },
+            "description": "Hash algorithm (default: sha256)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Digest hex"
+          }
+        }
+      }
     }
   }
 }
