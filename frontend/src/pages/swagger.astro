@@ -1,0 +1,15 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="API reference (Swagger UI)" description="Interactive OpenAPI documentation for the Edge Toolbox API.">
+  <h1>API reference</h1>
+  <p class="subtitle">Loaded from <a href="/openapi.json">/openapi.json</a>. Swagger UI assets load from the unpkg CDN, so this page needs internet access.</p>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist/swagger-ui.css" />
+  <div id="swagger-ui"></div>
+  <script is:inline src="https://unpkg.com/swagger-ui-dist/swagger-ui-bundle.js"></script>
+  <script is:inline>
+    window.onload = () => {
+      window.ui = SwaggerUIBundle({ url: "/openapi.json", dom_id: "#swagger-ui" });
+    };
+  </script>
+</Base>

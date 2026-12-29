@@ -1,6 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 const tools = [
+  ["/tools?tool=json-format", "Developer tools", "JSON, YAML, TOML, encoding, hashing, JWT, generators"],
   ["/pdf-compress", "PDF compressor", "Ghostscript WASM, three quality levels"],
   ["/image-compress", "Image compressor", "JPG, PNG, WebP, batch and ZIP"],
   ["/shorten", "URL shortener", "Short links with expiration"],
@@ -19,7 +20,7 @@ const tools = [
     </div>
     <pre><code>curl https://your-domain/api/v1/health
 {'{"success":true,"data":{"status":"ok"}}'}</code></pre>
-    <p><a href="/docs">Docs</a> - <a href="/openapi.json">OpenAPI</a></p>
+    <p><a href="/docs">Docs</a> - <a href="/swagger">API reference</a> - <a href="/openapi.json">OpenAPI</a></p>
   </section>
   <h2>Tools</h2>
   <div class="grid tool-cards">

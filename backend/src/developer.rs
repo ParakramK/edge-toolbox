@@ -202,6 +202,167 @@ pub fn http_status_data(code: u16) -> Result<Value, ApiError> {
     Ok(json!({"code": code, "reason": reason}))
 }
 
+const CROCKFORD: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+pub fn ulid() -> String {
+    ulid_at(routes_now_ms())
+}
+
+fn routes_now_ms() -> u128 {
+    crate::routes::now_millis().max(0) as u128
+}
+
+fn ulid_at(ms: u128) -> String {
+    let mut rnd = [0u8; 10];
+    getrandom::fill(&mut rnd).expect("CSPRNG unavailable");
+    let mut out = String::with_capacity(26);
+    for i in (0..10).rev() {
+        out.push(CROCKFORD[((ms >> (i * 5)) & 31) as usize] as char);
+    }
+    // 80-bit randomness as 16 base32 chars (low 80 bits of the random bytes).
+    let mut v: u128 = 0;
+    for b in rnd {
+        v = (v << 8) | b as u128;
+    }
+    for i in (0..16).rev() {
+        out.push(CROCKFORD[((v >> (i * 5)) & 31) as usize] as char);
+    }
+    out
+}
+
+const BASE32: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+fn base32_encode(data: &[u8]) -> String {
+    let mut out = String::new();
+    for chunk in data.chunks(5) {
+        let mut buf = [0u8; 5];
+        buf[..chunk.len()].copy_from_slice(chunk);
+        let n = u64::from_be_bytes([0, 0, 0, buf[0], buf[1], buf[2], buf[3], buf[4]]);
+        let chars = (chunk.len() * 8) / 5 + if (chunk.len() * 8) % 5 > 0 { 1 } else { 0 };
+        for i in 0..chars {
+            out.push(BASE32[((n >> (35 - i * 5)) & 31) as usize] as char);
+        }
+    }
+    out
+}
+
+fn base32_decode(s: &str) -> Result<Vec<u8>, ApiError> {
+    let clean: String = s.chars().filter(|c| !c.is_whitespace() && *c != '=').collect::<String>().to_uppercase();
+    let mut out = Vec::new();
+    let mut acc: u32 = 0;
+    let mut bits = 0;
+    for c in clean.bytes() {
+        let v = BASE32.iter().position(|&b| b == c).ok_or_else(|| ApiError::InvalidParameter("invalid base32 secret".into()))? as u32;
+        acc = (acc << 5) | v;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Ok(out)
+}
+
+fn sha1(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let bitlen = (data.len() as u64) * 8;
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bitlen.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
+        for i in 0..80 {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | (!b & d), 0x5A827999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
+                _ => (b ^ c ^ d, 0xCA62C1D6),
+            };
+            let tmp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(w[i]);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = tmp;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+    }
+    let mut out = [0u8; 20];
+    for (i, v) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&v.to_be_bytes());
+    }
+    out
+}
+
+fn hmac_sha1(key: &[u8], msg: &[u8]) -> [u8; 20] {
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..20].copy_from_slice(&sha1(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut inner: Vec<u8> = k.iter().map(|b| b ^ 0x36).collect();
+    inner.extend_from_slice(msg);
+    let inner_hash = sha1(&inner);
+    let mut outer: Vec<u8> = k.iter().map(|b| b ^ 0x5c).collect();
+    outer.extend_from_slice(&inner_hash);
+    sha1(&outer)
+}
+
+fn hotp(secret: &[u8], counter: u64) -> String {
+    let mac = hmac_sha1(secret, &counter.to_be_bytes());
+    let offset = (mac[19] & 0x0f) as usize;
+    let code = (u32::from_be_bytes([mac[offset] & 0x7f, mac[offset + 1], mac[offset + 2], mac[offset + 3]]) % 1_000_000) as u64;
+    format!("{code:06}")
+}
+
+pub fn otp_data(secret: Option<&str>) -> Result<Value, ApiError> {
+    otp_data_at(secret, routes_now_ms())
+}
+
+fn otp_data_at(secret: Option<&str>, now_ms: u128) -> Result<Value, ApiError> {
+    let (secret_b32, key) = match secret {
+        Some(s) if !s.trim().is_empty() => (s.trim().to_uppercase(), base32_decode(s)?),
+        _ => {
+            let mut b = [0u8; 20];
+            getrandom::fill(&mut b).expect("CSPRNG unavailable");
+            (base32_encode(&b), b.to_vec())
+        }
+    };
+    if key.is_empty() {
+        return Err(ApiError::InvalidParameter("invalid base32 secret".into()));
+    }
+    let now_secs = (now_ms / 1000) as u64;
+    let counter = now_secs / 30;
+    Ok(json!({
+        "secret": secret_b32,
+        "code": hotp(&key, counter),
+        "counter": counter,
+        "valid_for_seconds": 30 - (now_secs % 30),
+        "digits": 6,
+        "algorithm": "HMAC-SHA1 (TOTP)",
+    }))
+}
+
 pub fn echo_data(body: &str, headers: &Headers) -> Result<Value, ApiError> {
     let content_type = headers
         .get("Content-Type")
@@ -252,6 +413,27 @@ mod tests {
         assert!((10..=20).contains(&v["number"].as_i64().unwrap()));
         assert!(random_data(20, 10).is_err());
         assert_eq!(uuid_v4().len(), 36);
+    }
+
+    #[test]
+    fn ulid_and_otp() {
+        let u = ulid_at(1_700_000_000_000);
+        assert_eq!(u.len(), 26);
+        assert!(u.bytes().all(|b| CROCKFORD.contains(&b)));
+        assert_eq!(base32_encode(b"12345678901234567890"), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+        assert_eq!(base32_decode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap(), b"12345678901234567890");
+        // RFC 4226 HOTP test vectors, secret ASCII "12345678901234567890".
+        let expected = ["755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489"];
+        for (i, e) in expected.iter().enumerate() {
+            assert_eq!(hotp(b"12345678901234567890", i as u64), *e);
+        }
+        let v = otp_data_at(Some("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"), 59_000).unwrap();
+        assert_eq!(v["secret"], "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+        assert_eq!(v["code"], "287082");
+        assert_eq!(v["code"].as_str().unwrap().len(), 6);
+        assert!(otp_data_at(Some("not-base32!"), 0).is_err());
+        let g = otp_data_at(None, 0).unwrap();
+        assert_eq!(g["secret"].as_str().unwrap().len(), 32);
     }
 
     #[test]

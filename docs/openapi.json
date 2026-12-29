@@ -138,8 +138,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "IANA timezone",
-            "default": "UTC"
+            "description": "IANA timezone (default: UTC)"
           }
         ],
         "responses": {
@@ -178,8 +177,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "IANA timezone",
-            "default": "UTC"
+            "description": "IANA timezone (default: UTC)"
           }
         ],
         "responses": {
@@ -202,8 +200,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "IANA timezone",
-            "default": "UTC"
+            "description": "IANA timezone (default: UTC)"
           }
         ],
         "responses": {
@@ -242,8 +239,7 @@
             "schema": {
               "type": "integer"
             },
-            "description": "Inclusive minimum",
-            "default 0": null
+            "description": "Inclusive minimum (default: 0)"
           },
           {
             "name": "max",
@@ -251,8 +247,7 @@
             "schema": {
               "type": "integer"
             },
-            "description": "Inclusive maximum",
-            "default 100": null
+            "description": "Inclusive maximum (default: 100)"
           }
         ],
         "responses": {
@@ -280,8 +275,7 @@
               "minimum": 8,
               "maximum": 128
             },
-            "description": "Password length",
-            "default 16": null
+            "description": "Password length (default: 16)"
           },
           {
             "name": "uppercase",
@@ -289,8 +283,7 @@
             "schema": {
               "type": "boolean"
             },
-            "description": "Include uppercase letters",
-            "default true": null
+            "description": "Include uppercase letters (default: true)"
           },
           {
             "name": "numbers",
@@ -298,8 +291,7 @@
             "schema": {
               "type": "boolean"
             },
-            "description": "Include digits",
-            "default true": null
+            "description": "Include digits (default: true)"
           },
           {
             "name": "symbols",
@@ -307,8 +299,7 @@
             "schema": {
               "type": "boolean"
             },
-            "description": "Include symbols",
-            "default true": null
+            "description": "Include symbols (default: true)"
           }
         ],
         "responses": {
@@ -429,8 +420,7 @@
                 "decode"
               ]
             },
-            "description": "Operation",
-            "default encode": null
+            "description": "Operation (default: encode)"
           },
           {
             "name": "url_safe",
@@ -438,8 +428,7 @@
             "schema": {
               "type": "boolean"
             },
-            "description": "URL-safe unpadded alphabet",
-            "default false": null
+            "description": "URL-safe unpadded alphabet (default: false)"
           }
         ],
         "requestBody": {
@@ -768,6 +757,40 @@
           },
           "502": {
             "description": "DoH provider error or timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/ulid": {
+      "get": {
+        "summary": "Generate a ULID",
+        "tags": [
+          "Generators"
+        ],
+        "responses": {
+          "200": {
+            "description": "ULID"
+          }
+        }
+      }
+    },
+    "/api/v1/otp": {
+      "get": {
+        "summary": "Generate TOTP code (generates a secret when omitted)",
+        "tags": [
+          "Generators"
+        ],
+        "parameters": [
+          {
+            "name": "secret",
+            "in": "query",
+            "required": false,
+            "description": "Base32 TOTP secret"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OTP data"
           }
         }
       }

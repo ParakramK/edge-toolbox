@@ -25,6 +25,34 @@ test("navigation and documentation page", async ({ page }) => {
   await expect(page.getByText("/openapi.json")).toBeVisible();
 });
 
+test("browser tools: JSON format, SHA-256 and MD5 vectors, JWT decode", async ({ page }) => {
+  await page.goto("/tools?tool=json-format");
+  await page.locator("#input").fill('{"b":1}');
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText('"b": 1');
+
+  await page.goto("/tools?tool=sha256");
+  await page.locator("#input").fill("abc");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+  await page.goto("/tools?tool=md5");
+  await page.locator("#input").fill("abc");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText("900150983cd24fb0d6963f7d28e17f72");
+
+  await page.goto("/tools?tool=jwt-decode");
+  // header {"alg":"HS256","typ":"JWT"} payload {"sub":"1234567890"}
+  await page.locator("#input").fill("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#output")).toContainText('"sub":"1234567890"');
+  await expect(page.locator("#output")).toContainText("not verified");
+
+  await page.locator("#input").fill("not-a-jwt");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.locator("#status")).toContainText("Error:");
+});
+
 test("paste viewer renders Markdown with syntax highlighting and blocks raw HTML", async ({ page, request }) => {
   const create = await request.post("http://localhost:18788/api/v1/paste", {
     data: {

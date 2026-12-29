@@ -164,6 +164,8 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         "/api/v1/timestamp",
         "/api/v1/timezone",
         "/api/v1/uuid",
+        "/api/v1/ulid",
+        "/api/v1/otp",
         "/api/v1/random",
         "/api/v1/password",
         "/api/v1/http-status",
@@ -326,6 +328,8 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             routes::timezone_data(routes::now_millis(), &tz)
         }
         ("/api/v1/uuid", Method::Get) => Ok(json!({"uuid": developer::uuid_v4()})),
+        ("/api/v1/ulid", Method::Get) => Ok(json!({"ulid": developer::ulid()})),
+        ("/api/v1/otp", Method::Get) => developer::otp_data(q("secret").as_deref()),
         ("/api/v1/random", Method::Get) => {
             let min = q("min")
                 .unwrap_or_else(|| "0".into())
